@@ -17,14 +17,20 @@ function parseDispatch(text){
   if(parts.length!==2||parts.some(p=>!p.trim()))return null;
   return {key:header[1],street:parts[0].trim(),corner:parts[1].trim(),units:list[1].trim()};
 }
+function filteredUnits(text){
+  const found=cleanText(text).match(new RegExp(unitPattern.source,"giu"))||[];
+  return [...new Set(found.map(unit=>unit.toUpperCase().replace(/\s+/gu,"").replace(/[–—]/gu,"-")))];
+}
 function format(post){
   const original=cleanText(post?.text);
   const parsed=parseDispatch(original);
-  if(!parsed)return ["*Central*",original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
+  const selected=filteredUnits(parsed?.units||original);
+  const title=selected.length?"*Central "+selected.join(", ")+" "+(selected.length===1?"despachado":"despachados")+"*":"*Central*";
+  if(!parsed)return [title,original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
   const {key,street,corner,units}=parsed;
   const comuna="Talcahuano";
   const query=street+" y "+corner+", "+comuna+", Chile";
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
-  return ["*Central*",key,"*Calle*: "+street,"*Esquina:* "+corner,"*Comuna*: "+comuna,"*MM*: "+units,"*Ubicación*: "+map].join("\n");
+  return [title,key,"*Calle*: "+street,"*Esquina:* "+corner,"*Comuna*: "+comuna,"*MM*: "+units,"*Ubicación*: "+map].join("\n");
 }
-module.exports={matches,format,parseDispatch};
+module.exports={matches,format,parseDispatch,filteredUnits};
