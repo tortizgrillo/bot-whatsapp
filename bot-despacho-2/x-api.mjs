@@ -70,7 +70,8 @@ export function selectPosts(rows,userId,since){
 }
 export async function runApiDry({dir,log,signal,matches,format,env=process.env,fetcher=fetch}){
  const probe=env.X_API_MODE==="probe-once";
- if(!probe&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
+ const trial=env.X_API_MODE==="trial";
+ if(!probe&&!trial&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
  const cfg=oauthConfig(env),file=tokenFile(dir),checkpoint=path.join(dir,"x-api-checkpoint-v1.json");
  if(!fs.existsSync(file)){log("X API: falta autorización OAuth");return;}
  const seconds=Number(env.X_POLL_SECONDS||2);
@@ -99,6 +100,34 @@ export async function runApiDry({dir,log,signal,matches,format,env=process.env,f
      write(marker,{state:"success",count:posts.length,matches:count});
      log("X API: prueba única correcta; publicaciones "+posts.length+"; coincidencias "+count+"; sin envíos ni lectura continua");
    }catch(e){write(marker,{state:"failed",http:e.status||null});log("X API: prueba única detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"identidad o respuesta no válida")+"; sin reintento");}
+   return;
+ }
+ if(trial){
+   const marker=path.join(dir,"x-api-trial-v1.json");
+   const started=Date.now(),end=started+600000;
+   let since=null,reads=0,queries=0,hits=0;
+   try{fs.writeFileSync(marker,JSON.stringify({state:"started",started,reads,queries,hits}),{flag:"wx",mode:0o600});}catch(e){if(e.code==="EEXIST"){log("X API: simulación limitada ya registrada");return;}throw e;}
+   try{
+     const me=await get(API+"/2/users/me");
+     if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta incorrecta");
+     log("X API: simulación de 10 minutos iniciada; intervalo objetivo "+seconds+" s; sin historial ni envíos");
+     while(!signal.aborted&&Date.now()<end&&reads<=45&&queries<300){
+       const tick=Date.now();
+       const q=new URLSearchParams({max_results:"5","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets"});
+       if(since)q.set("since_id",since);else q.set("start_time",new Date(started).toISOString());
+       queries++;
+       const r=await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
+       reads+=(r.data||[]).length;
+       if(r.meta?.next_token)throw Error("Atraso requiere revisión");
+       const posts=selectPosts(r.data||[],me.data.id,since);
+       for(const p of posts){if(Date.parse(p.created_at)>=started&&matches(p.text)){format(p);hits++;log("X API: nueva coincidencia simulada ID "+p.id+"; sin envío");}since=p.id;}
+       write(marker,{state:"running",started,reads,queries,hits});
+       if(queries%30===0)log("X API: simulación consultas "+queries+"; publicaciones "+reads+"; coincidencias "+hits);
+       if(!signal.aborted&&Date.now()<end)await sleep(Math.max(0,seconds*1000-(Date.now()-tick)),undefined,{signal});
+     }
+     write(marker,{state:"finished",started,reads,queries,hits});
+     log("X API: simulación finalizada; consultas "+queries+"; publicaciones "+reads+"; coincidencias "+hits+"; ningún envío");
+   }catch(e){write(marker,{state:"stopped",started,reads,queries,hits,http:e.status||null});log("X API: simulación limitada detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"interrupción o respuesta no válida")+"; sin reintento ni envío");}
    return;
  }
  const me=await get(API+"/2/users/me");
