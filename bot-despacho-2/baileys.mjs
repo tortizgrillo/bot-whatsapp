@@ -14,11 +14,15 @@ if(!dir||!path.isAbsolute(dir))throw Error("Falta volumen persistente");
 const phone=env.WA_PHONE_NUMBER||"";
 if(!/^\d{8,15}$/.test(phone))throw Error("Número de vinculación no configurado");
 const qrMode=env.WA_PAIR_METHOD==="qr";
-const profile=path.join(dir,qrMode?"wa-baileys-qr-auth":"wa-baileys-auth");
+const profileName=env.WA_AUTH_PROFILE|| (qrMode?"wa-baileys-qr-auth":"wa-baileys-auth");
+if(!/^wa-baileys-[a-z0-9-]{1,40}$/.test(profileName))throw Error("Perfil inválido");
+const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 const webAbort=new AbortController();
-let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null;
+let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null,stableTimer=null;
+const transient=new Set([DisconnectReason.restartRequired,DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.unavailableService].filter(Number.isInteger));
+const reconnectDelays=[2000,5000,15000,30000,60000,120000];
 function resources(){
   try{const read=f=>fs.readFileSync("/sys/fs/cgroup/"+f,"utf8").trim();
     const mb=s=>/^\d+$/.test(s)?Math.round(Number(s)/1048576):s;
@@ -26,7 +30,7 @@ function resources(){
   }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
 }
 async function stop(code){
-  if(closing)return;closing=true;webAbort.abort();clearTimeout(reconnectTimer);clearInterval(timer);
+  if(closing)return;closing=true;webAbort.abort();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
@@ -34,13 +38,14 @@ async function stop(code){
 async function connect(){
   if(closing)return;
   const {state,saveCreds}=await useMultiFileAuthState(profile);
+  log("Sesión Baileys guardada: "+(state.creds.registered?"sí":"no"));
   const sock=makeWASocket({auth:state,logger:pino({level:"silent"}),browser:Browsers.macOS("Desktop"),
     syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,
     connectTimeoutMs:30000,defaultQueryTimeoutMs:30000});
-  socket=sock;let pairRequested=false,opened=false;
+  socket=sock;let pairRequested=false,opened=false,disconnected=false;
   sock.ev.on("creds.update",()=>{saveQueue=saveQueue.then(()=>saveCreds()).catch(()=>{log("No se pudo guardar autenticación; detener");void stop(1);});});
   sock.ev.on("connection.update",async update=>{
-    if(closing||socket!==sock)return;
+    if(closing||socket!==sock||disconnected)return;
     try{
       if(update.qr&&!state.creds.registered&&qrMode){
         if(env.WA_QR_LOG!=="true"){log("QR disponible; visualización desactivada");return;}
@@ -55,6 +60,7 @@ async function connect(){
       }
       if(update.connection==="open"&&!opened){
         opened=true;log("WhatsApp conectado mediante Baileys; verificando destino");
+        clearTimeout(stableTimer);stableTimer=setTimeout(()=>{if(!closing&&socket===sock&&!disconnected){attempt=0;log("WhatsApp estable; contador de reconexión reiniciado");}},300000);
         await saveQueue;
         const groups=Object.values(await sock.groupFetchAllParticipating());
         const dest=groups.filter(g=>env.WA_GROUP_ID?g.id===env.WA_GROUP_ID:g.subject===env.WA_GROUP_NAME);
@@ -70,15 +76,20 @@ async function connect(){
         }else log("Lectura automatizada X desactivada; autorización y validación pendientes.");
       }
       if(update.connection==="close"){
+        disconnected=true;clearTimeout(stableTimer);
         const status=update.lastDisconnect?.error?.output?.statusCode;
         log("Conexión cerrada; estado "+(Number.isInteger(status)?status:"desconocido"));
         await saveQueue;
-        if(status===DisconnectReason.restartRequired&&attempt<1&&!closing){
-          attempt++;reconnectTimer=setTimeout(()=>{connect().catch(()=>stop(1));},2000);return;
+        if(transient.has(status)&&attempt<reconnectDelays.length&&!closing){
+          const delay=reconnectDelays[attempt++];
+          log("Reconexión automática "+attempt+"/"+reconnectDelays.length+" en "+delay/1000+" segundos; sesión conservada");
+          reconnectTimer=setTimeout(()=>{connect().catch(()=>stop(1));},delay);return;
         }
+        if(status===DisconnectReason.loggedOut||status===DisconnectReason.badSession||status===DisconnectReason.connectionReplaced)log("Sesión no utilizable o reemplazada; revisar vinculación manualmente, sin borrar archivos");
+        else log("Reconexión detenida: motivo no transitorio o límite alcanzado");
         await stop(1);
       }
-    }catch(e){log("Diagnóstico Baileys: "+(e?.name||"Error")+"; no se enviaron mensajes");await stop(1);}
+    }catch(e){if(disconnected||socket!==sock||closing)return;log("Diagnóstico Baileys: "+(e?.name||"Error")+"; no se enviaron mensajes");await stop(1);}
   });
 }
 const timer=setInterval(resources,30000);
