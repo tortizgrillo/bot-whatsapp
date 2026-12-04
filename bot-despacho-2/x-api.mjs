@@ -68,10 +68,11 @@ export function selectPosts(rows,userId,since){
  }
  return [...map.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
 }
-export async function runApiDry({dir,log,signal,matches,format,env=process.env,fetcher=fetch}){
+export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,env=process.env,fetcher=fetch}){
+ const historical=env.X_API_MODE==="historical-self-test";
  const probe=env.X_API_MODE==="probe-once";
  const trial=env.X_API_MODE==="trial";
- if(!probe&&!trial&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
+ if(!historical&&!probe&&!trial&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
  const cfg=oauthConfig(env),file=tokenFile(dir),checkpoint=path.join(dir,"x-api-checkpoint-v1.json");
  if(!fs.existsSync(file)){log("X API: falta autorización OAuth");return;}
  const seconds=Number(env.X_POLL_SECONDS||2);
@@ -82,6 +83,28 @@ export async function runApiDry({dir,log,signal,matches,format,env=process.env,f
    const r=await fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
    if(!r.ok){const e=Error("X API HTTP "+r.status);e.status=r.status;e.reset=Number(r.headers.get("x-rate-limit-reset"));throw e;}
    const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
+ }
+ if(historical){
+   const marker=path.join(dir,"x-historical-self-test-v1.json");
+   if(typeof sendPrivateTest!=="function")throw Error("Destino privado no disponible");
+   try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}catch(e){if(e.code==="EEXIST"){log("X prueba histórica: ya registrada; no se repite");return;}throw e;}
+   try{
+     const me=await get(API+"/2/users/me");
+     if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta incorrecta");
+     const cutoff=Date.now()-600000;
+     const q=new URLSearchParams({max_results:"10","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets",end_time:new Date(cutoff).toISOString()});
+     const result=await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
+     const posts=selectPosts(result.data||[],me.data.id,null);
+     const selected=posts.filter(p=>Date.parse(p.created_at)<cutoff&&matches(p.text)).at(-1);
+     if(!selected){write(marker,{state:"no-match",read:posts.length});log("X prueba histórica: no hubo coincidencias en las publicaciones leídas; sin envío");return;}
+     const date=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(selected.created_at));
+     const message=["*PRUEBA HISTÓRICA — NO ES UNA EMERGENCIA VIGENTE*","Publicación original: "+date+" (Chile)","",format(selected),"","Fuente: https://x.com/Central_CBT/status/"+selected.id,"*FIN DE PRUEBA — NO DESPACHAR*"].join("\n");
+     write(marker,{state:"sending",id:selected.id,read:posts.length});
+     const ok=await sendPrivateTest(message);
+     write(marker,{state:ok?"submitted":"unknown",id:selected.id,read:posts.length});
+     log("X prueba histórica: "+(ok?"mensaje privado enviado al socket; entrega por confirmar":"envío sin confirmación")+"; ID "+selected.id+"; ningún mensaje al grupo");
+   }catch(e){write(marker,{state:"failed",http:e.status||null});log("X prueba histórica: detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"error de lectura o envío")+"; sin reintento");}
+   return;
  }
  if(probe){
    const attemptId=env.X_API_PROBE_ID||"v1";
