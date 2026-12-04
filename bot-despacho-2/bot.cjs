@@ -1,5 +1,6 @@
 const fs=require("node:fs");
 const path=require("node:path");
+const os=require("node:os");
 const {Client,LocalAuth}=require("whatsapp-web.js");
 const {matches,format}=require("./filter.cjs");
 const env=process.env;
@@ -36,7 +37,7 @@ client.on("qr",async qr=>{
 client.on("authenticated",()=>log("WhatsApp autenticado; esperando sincronización"));
 client.on("loading_screen",(percent)=>log("Sincronización WhatsApp: "+percent+"%"));
 client.on("auth_failure",()=>{ready=false;log("Fallo de autenticación; revisar sesión");});
-client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");process.exit(1);});
+client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");void shutdown(1);});
 async function api(endpoint,params={}){
   const url=new URL("https://api.x.com/2/"+endpoint);
   for(const [key,val] of Object.entries(params)) if(val!==undefined&&val!==null) url.searchParams.set(key,String(val));
@@ -114,4 +115,38 @@ async function shutdown(code){
 process.on("SIGTERM",()=>shutdown(0));
 process.on("SIGINT",()=>shutdown(0));
 log("Iniciando WhatsApp en modo "+mode+"; sesión persistente "+(fs.existsSync(path.join(dir,"wa-auth","session"))?"encontrada":"no encontrada"));
-client.initialize().catch(async e=>{log("No se pudo iniciar WhatsApp: "+safeError(e));await shutdown(1);});
+// Railway guarantees an exclusive mount for a service volume. Never remove a live local lock.
+function releaseStaleChromiumLock(){
+  const profile=path.join(dir,"wa-auth","session");
+  const lock=path.join(profile,"SingletonLock");
+  let target;
+  try{target=fs.readlinkSync(lock);}
+  catch(e){if(e.code==="ENOENT")return;throw e;}
+  const owner=/^(.+)-([1-9]\d*)$/.exec(target);
+  if(!owner)throw Error("Formato de bloqueo Chromium desconocido; no se modifica el perfil");
+  const pid=Number(owner[2]);
+  if(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647)throw Error("PID de bloqueo inválido");
+  if(owner[1]===os.hostname()){
+    let active=true;
+    try{process.kill(pid,0);}catch(e){if(e.code==="ESRCH")active=false;else throw e;}
+    if(active)throw Error("Chromium sigue activo localmente; no se modifica el perfil");
+  }else if(!env.RAILWAY_VOLUME_MOUNT_PATH||path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH)!==path.resolve(dir)||!env.RAILWAY_SERVICE_ID){
+    throw Error("Bloqueo de otro contenedor sin volumen exclusivo verificado; no se modifica el perfil");
+  }
+  const markers=["SingletonLock","SingletonSocket","SingletonCookie"];
+  // Validate all markers before removing any. Unlink symlinks themselves, never their targets.
+  for(const marker of markers){
+    try{if(!fs.lstatSync(path.join(profile,marker)).isSymbolicLink())throw Error("Marcador Chromium inesperado: "+marker);}
+    catch(e){if(e.code!=="ENOENT")throw e;}
+  }
+  if(fs.readlinkSync(lock)!==target)throw Error("El propietario del bloqueo cambió");
+  for(const marker of ["SingletonSocket","SingletonCookie","SingletonLock"]){
+    try{fs.unlinkSync(path.join(profile,marker));}
+    catch(e){if(e.code!=="ENOENT")throw e;}
+  }
+  log("Bloqueo obsoleto de Chromium retirado; sesión de WhatsApp conservada");
+}
+(async()=>{
+  try{releaseStaleChromiumLock();await client.initialize();}
+  catch(e){log("No se pudo iniciar WhatsApp: "+safeError(e));await shutdown(1);}
+})();
