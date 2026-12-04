@@ -98,7 +98,7 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,e
      const selected=posts.filter(p=>Date.parse(p.created_at)<cutoff&&matches(p.text)).at(-1);
      if(!selected){write(marker,{state:"no-match",read:posts.length});log("X prueba histórica: no hubo coincidencias en las publicaciones leídas; sin envío");return;}
      const date=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(selected.created_at));
-     const message=["*PRUEBA HISTÓRICA — NO ES UNA EMERGENCIA VIGENTE*","Publicación original: "+date+" (Chile)","",format(selected),"","Fuente: https://x.com/Central_CBT/status/"+selected.id,"*FIN DE PRUEBA — NO DESPACHAR*"].join("\n");
+     const message=[format(selected),"","_Prueba histórica ("+date+" Chile). No corresponde a una emergencia vigente._"].join("\n");
      write(marker,{state:"sending",id:selected.id,read:posts.length});
      const ok=await sendPrivateTest(message);
      write(marker,{state:ok?"submitted":"unknown",id:selected.id,read:posts.length});
