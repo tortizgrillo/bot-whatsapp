@@ -25,7 +25,7 @@ export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,fo
    try{
      if(s.reads+5>readLimit){s.halt="read-limit";save(file,s);log("BOT LIVE: límite local de lecturas alcanzado; envío y consultas detenidos");return;}
      const q=new URLSearchParams({max_results:"5","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets"});
-     if(s.since)q.set("since_id",s.since);else q.set("start_time",new Date(s.activated).toISOString());
+     if(s.since)q.set("since_id",s.since);else q.set("start_time",new Date(s.activated-10000).toISOString().replace(/\.\d{3}Z$/,"Z"));
      const rows=[];let next=null,pages=0;
      do{
        if(signal.aborted)return;
