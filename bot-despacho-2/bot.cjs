@@ -9,7 +9,7 @@ if(mode==="off"){console.log("BOT desactivado");process.exit(0);}
 const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
 if(!dir) throw Error("Configure volumen persistente /data antes de iniciar");
 fs.mkdirSync(dir,{recursive:true});
-const file=path.join(dir,"dispatch-state.json");
+const file=path.join(dir,mode==="dry-run"?"dispatch-dry-run.json":"dispatch-state.json");
 const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{startedAt:new Date().toISOString(),sinceId:null,pending:null};
 function save(){const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify(state),{mode:0o600});fs.renameSync(tmp,file);}
 const phone=env.WA_PHONE_NUMBER||"";
