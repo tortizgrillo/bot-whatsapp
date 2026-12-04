@@ -4,18 +4,22 @@ const os=require("node:os");
 const {Client,LocalAuth}=require("whatsapp-web.js");
 const {matches,format}=require("./filter.cjs");
 const env=process.env;
+const source=env.X_SOURCE||"api";
+if(!["api","web"].includes(source))throw Error("X_SOURCE inválido");
 const mode=env.BOT_MODE||"off";
 if(!["off","setup","dry-run","live"].includes(mode)) throw Error("BOT_MODE inválido");
 if(mode==="off"){console.log("BOT desactivado");process.exit(0);}
 const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
 if(!dir) throw Error("Configure volumen persistente /data antes de iniciar");
 fs.mkdirSync(dir,{recursive:true});
-const file=path.join(dir,mode==="dry-run"?"dispatch-dry-run.json":"dispatch-state.json");
+const file=path.join(dir,source==="web"?(mode==="dry-run"?"dispatch-web-dry-run.json":"dispatch-web-state.json"):(mode==="dry-run"?"dispatch-dry-run.json":"dispatch-state.json"));
 const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{startedAt:new Date().toISOString(),sinceId:null,pending:null};
 function save(){const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify(state),{mode:0o600});fs.renameSync(tmp,file);}
 const phone=env.WA_PAIR_METHOD==="qr"?"":(env.WA_PHONE_NUMBER||"");
 if(phone&&!/^\d{8,15}$/.test(phone)) throw Error("WA_PHONE_NUMBER debe contener solo dígitos internacionales");
-if(mode!=="setup"&&!env.X_BEARER_TOKEN) throw Error("Falta X_BEARER_TOKEN");
+if(mode!=="setup"&&source==="api"&&!env.X_BEARER_TOKEN) throw Error("Falta X_BEARER_TOKEN");
+if(mode!=="setup"&&source==="web"&&env.X_AUTHORIZED_WEB_READ!=="true")throw Error("Lectura web desactivada: requiere autorización de X");
+if(mode==="live"&&source==="web")throw Error("Fuente web experimental: solo simulación hasta validar cobertura");
 if(!env.WA_GROUP_NAME&&!env.WA_GROUP_ID) throw Error("Falta destino WhatsApp");
 const rawSeconds=Number(env.POLL_SECONDS||60);
 if(!Number.isFinite(rawSeconds)||rawSeconds<30) throw Error("POLL_SECONDS debe ser >=30");
@@ -56,6 +60,12 @@ async function poll(){
   running=true;
   try{
     if(state.pending) {stopped=true;throw Error("Envío anterior incierto; revisar manualmente antes de reanudar");}
+    let sorted;
+    if(source==="web"){
+      const result=await require("./x-web-source.cjs").readWeb(client.pupBrowser,state.sinceId,env);
+      if(result.baseline){state.sinceId=result.baseline;save();log("X web: línea de base guardada; no se reenvían publicaciones antiguas");return;}
+      sorted=result.posts;
+    }else{
     if(!userId) userId=(await api("users/by/username/Central_CBT")).data?.id;
     if(!userId) throw Error("No se obtuvo ID de la cuenta X");
     if(!fs.existsSync(file)) save();
@@ -67,7 +77,9 @@ async function poll(){
       next=result.meta?.next_token;
       if(++pages>=10&&next) throw Error("Demasiadas páginas; revisar atraso antes de continuar");
     }while(next);
-    const sorted=[...posts.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+    sorted=[...posts.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+
+    }
     for(const original of sorted){
       if(!ready||stopped) break;
       if(state.sinceId&&BigInt(original.id)<=BigInt(state.sinceId)) continue;
