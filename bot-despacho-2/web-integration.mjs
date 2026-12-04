@@ -42,3 +42,27 @@ export async function runAuthorizedSimulation({dir,log,env=process.env,signal}){
    }
  }finally{await browser.close();}
 }
+
+export async function probeRenderedOnce(dir,log,env=process.env){
+ if(env.X_RENDER_PROBE_ONCE!=="true")return;
+ const marker=path.join(dir,"x-render-probe-v1.json");
+ try{fs.writeFileSync(marker,JSON.stringify({started:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+ catch(e){if(e.code==="EEXIST"){log("X: comprobación visual única ya iniciada");return;}throw e;}
+ let browser;
+ try{
+   const {default:puppeteer}=await import("puppeteer-core");
+   browser=await puppeteer.launch({headless:true,executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",timeout:20000,args:["--no-sandbox","--disable-dev-shm-usage","--disable-gpu","--renderer-process-limit=2","--js-flags=--max-old-space-size=256"]});
+   const page=await browser.newPage();
+   await page.setRequestInterception(true);
+   page.on("request",r=>{const method=["image","media","font"].includes(r.resourceType())?"abort":"continue";void r[method]().catch(()=>{});});
+   const response=await page.goto("https://x.com/Central_CBT",{waitUntil:"domcontentloaded",timeout:25000});
+   let visible=false;
+   if(response?.status()===200&&new URL(page.url()).pathname.toLowerCase().replace(/\/$/,"")==="/central_cbt"){
+     try{await page.waitForSelector('article[data-testid="tweet"]',{visible:true,timeout:12000});visible=true;}catch{}
+   }
+   const result={http:response?.status()??null,profilePage:new URL(page.url()).pathname.toLowerCase().replace(/\/$/,"")==="/central_cbt",visiblePostElement:visible};
+   fs.writeFileSync(marker,JSON.stringify(result),{mode:0o600});
+   log("X: comprobación visual pública "+JSON.stringify(result)+"; no se extrajo contenido");
+ }catch(e){log("X: comprobación visual no disponible ("+(e?.name||"Error")+")");}
+ finally{if(browser)await browser.close().catch(()=>{});}
+}
