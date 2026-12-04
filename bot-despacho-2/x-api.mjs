@@ -83,7 +83,9 @@ export async function runApiDry({dir,log,signal,matches,format,env=process.env,f
    const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
  }
  if(probe){
-   const marker=path.join(dir,"x-api-probe-v1.json");
+   const attemptId=env.X_API_PROBE_ID||"v1";
+   if(!/^[a-z0-9-]{1,32}$/.test(attemptId))throw Error("Identificador de prueba inválido");
+   const marker=path.join(dir,"x-api-probe-"+attemptId+".json");
    try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}catch(e){if(e.code==="EEXIST"){log("X API: prueba única ya registrada");return;}throw e;}
    try{
      const me=await get(API+"/2/users/me");
