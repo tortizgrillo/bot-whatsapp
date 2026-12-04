@@ -4,5 +4,5 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY . .
-RUN node --check baileys.mjs && node --check web-integration.mjs && npm test
+RUN node --check baileys.mjs && node --check web-integration.mjs && node --check x-api.mjs && npm test
 CMD ["node","baileys.mjs"]
