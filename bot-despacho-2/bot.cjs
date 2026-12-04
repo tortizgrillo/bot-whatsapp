@@ -21,8 +21,9 @@ if(mode!=="setup"&&source==="api"&&!env.X_BEARER_TOKEN) throw Error("Falta X_BEA
 if(mode!=="setup"&&source==="web"&&env.X_AUTHORIZED_WEB_READ!=="true")throw Error("Lectura web desactivada: requiere autorización de X");
 if(mode==="live"&&source==="web")throw Error("Fuente web experimental: solo simulación hasta validar cobertura");
 if(!env.WA_GROUP_NAME&&!env.WA_GROUP_ID) throw Error("Falta destino WhatsApp");
-const rawSeconds=Number(env.POLL_SECONDS||60);
-if(!Number.isFinite(rawSeconds)||rawSeconds<30) throw Error("POLL_SECONDS debe ser >=30");
+const minSeconds=source==="web"?2:30;
+const rawSeconds=Number(env.POLL_SECONDS||(source==="web"?2:60));
+if(!Number.isFinite(rawSeconds)||rawSeconds<minSeconds) throw Error("POLL_SECONDS debe ser >="+minSeconds);
 const client=new Client({
   authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
   ...(phone?{pairWithPhoneNumber:{phoneNumber:phone,showNotification:true,intervalMs:180000}}:{}),
