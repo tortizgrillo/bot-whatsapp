@@ -31,6 +31,29 @@ const client=new Client({
 });
 let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
 const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
+let authTimer=null, readyEvent=false;
+function clearAuthTimer(){clearTimeout(authTimer);authTimer=null;}
+function armAuthTimer(){
+  if(mode!=="setup"||readyEvent||closing||authTimer)return;
+  authTimer=setTimeout(async()=>{
+    if(readyEvent||closing)return;
+    log("Diagnóstico: autenticado sin evento ready después de 120 segundos");
+    try{
+      const probe=await Promise.race([
+        client.pupPage.evaluate(()=>({
+          documentReady:document.readyState,
+          bridge:typeof window.WWebJS!=="undefined",
+          store:typeof window.Store!=="undefined"
+        })),
+        new Promise((_,reject)=>setTimeout(()=>reject(Error("Tiempo de diagnóstico agotado")),5000))
+      ]);
+      log("Diagnóstico técnico: "+JSON.stringify(probe));
+    }catch(e){log("Diagnóstico del navegador: "+safeError(e));}
+    if(readyEvent||closing)return;
+    log("Reinicio controlado del navegador; no se elimina la sesión");
+    await shutdown(1);
+  },120000);
+}
 client.on("code",code=>{if(env.WA_PAIR_LOG==="true") log("Código de vinculación privado: "+code);else log("Código generado; habilite WA_PAIR_LOG temporalmente");});
 client.on("qr",async qr=>{
   if(mode!=="setup" || env.WA_QR_LOG!=="true"){log("QR generado; habilite WA_QR_LOG solo en modo setup");return;}
@@ -39,9 +62,9 @@ client.on("qr",async qr=>{
     log("QR PRIVADO (copiar desde data:image): "+png);
   }catch(e){log("Error al generar imagen QR");}
 });
-client.on("authenticated",()=>log("WhatsApp autenticado; esperando sincronización"));
+client.on("authenticated",()=>{log("WhatsApp autenticado; esperando sincronización");armAuthTimer();});
 client.on("loading_screen",(percent)=>log("Sincronización WhatsApp: "+percent+"%"));
-client.on("auth_failure",()=>{ready=false;log("Fallo de autenticación; revisar sesión");});
+client.on("auth_failure",()=>{clearAuthTimer();ready=false;log("Fallo de autenticación; revisar sesión");});
 client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");void shutdown(1);});
 async function api(endpoint,params={}){
   const url=new URL("https://api.x.com/2/"+endpoint);
@@ -100,6 +123,8 @@ async function poll(){
   finally{running=false;}
 }
 client.on("ready",async()=>{
+  if(readyEvent)return;
+  readyEvent=true;clearAuthTimer();log("Evento ready de WhatsApp recibido");
   try{
     groupId=await findGroup();ready=true;
     log("WhatsApp y destino verificados; modo "+mode);
@@ -126,7 +151,7 @@ function safeError(e){
 let closing=false;
 async function shutdown(code){
   if(closing)return;
-  closing=true;stopped=true;clearInterval(timer);
+  closing=true;stopped=true;clearAuthTimer();clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),12000);deadline.unref();
   try{await client.destroy();}catch(e){log("Cierre de navegador: "+safeError(e));}
   finally{clearTimeout(deadline);process.exit(code);}
