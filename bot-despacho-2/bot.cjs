@@ -27,17 +27,26 @@ if(!Number.isFinite(rawSeconds)||rawSeconds<minSeconds) throw Error("POLL_SECOND
 const client=new Client({
   authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
   ...(phone?{pairWithPhoneNumber:{phoneNumber:phone,showNotification:true,intervalMs:180000}}:{}),
-  puppeteer:{headless:true,executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage"]}
+  puppeteer:{headless:true,executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows","--disk-cache-dir=/tmp/bot-wa-cache","--disk-cache-size=16777216","--media-cache-size=8388608"]}
 });
 let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
 const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
-let authTimer=null, readyEvent=false;
+let authTimer=null, readyEvent=false, resourceTimer=null;
+function resourceSnapshot(){
+  const read=(p)=>{try{return fs.readFileSync(p,"utf8").trim();}catch{return null;}};
+  const mem=(s)=>s&&/^\d+$/.test(s)?Math.round(Number(s)/1048576):s;
+  const events=read("/sys/fs/cgroup/memory.events");
+  let volume=null;
+  try{const v=fs.statfsSync(dir);volume={totalMB:Math.round(v.blocks*v.bsize/1048576),freeMB:Math.round(v.bavail*v.bsize/1048576)};}catch{}
+  log("Recursos: "+JSON.stringify({ramMB:mem(read("/sys/fs/cgroup/memory.current")),limiteRamMB:mem(read("/sys/fs/cgroup/memory.max")),eventosMemoria:events?Object.fromEntries(events.split("\n").map(s=>s.split(/\s+/)).filter(a=>a.length===2)):null,volumen:volume,nodeRSSMB:Math.round(process.memoryUsage().rss/1048576)}));
+}
 function clearAuthTimer(){clearTimeout(authTimer);authTimer=null;}
 function armAuthTimer(){
   if(mode!=="setup"||readyEvent||closing||authTimer)return;
   authTimer=setTimeout(async()=>{
     if(readyEvent||closing)return;
-    log("Diagnóstico: autenticado sin evento ready después de 120 segundos");
+    log("Diagnóstico: autenticado sin evento ready después de 240 segundos");
+    resourceSnapshot();
     try{
       const probe=await Promise.race([
         client.pupPage.evaluate(()=>({
@@ -45,14 +54,14 @@ function armAuthTimer(){
           bridge:typeof window.WWebJS!=="undefined",
           store:typeof window.Store!=="undefined"
         })),
-        new Promise((_,reject)=>setTimeout(()=>reject(Error("Tiempo de diagnóstico agotado")),5000))
+        new Promise((_,reject)=>setTimeout(()=>reject(Error("Tiempo de diagnóstico agotado")),15000))
       ]);
       log("Diagnóstico técnico: "+JSON.stringify(probe));
     }catch(e){log("Diagnóstico del navegador: "+safeError(e));}
     if(readyEvent||closing)return;
     log("Reinicio controlado del navegador; no se elimina la sesión");
     await shutdown(1);
-  },120000);
+  },240000);
 }
 client.on("code",code=>{if(env.WA_PAIR_LOG==="true") log("Código de vinculación privado: "+code);else log("Código generado; habilite WA_PAIR_LOG temporalmente");});
 client.on("qr",async qr=>{
@@ -124,7 +133,7 @@ async function poll(){
 }
 client.on("ready",async()=>{
   if(readyEvent)return;
-  readyEvent=true;clearAuthTimer();log("Evento ready de WhatsApp recibido");
+  readyEvent=true;clearAuthTimer();clearInterval(resourceTimer);resourceSnapshot();log("Evento ready de WhatsApp recibido");
   try{
     groupId=await findGroup();ready=true;
     log("WhatsApp y destino verificados; modo "+mode);
@@ -151,7 +160,7 @@ function safeError(e){
 let closing=false;
 async function shutdown(code){
   if(closing)return;
-  closing=true;stopped=true;clearAuthTimer();clearInterval(timer);
+  closing=true;stopped=true;clearAuthTimer();clearInterval(timer);clearInterval(resourceTimer);
   const deadline=setTimeout(()=>process.exit(code),12000);deadline.unref();
   try{await client.destroy();}catch(e){log("Cierre de navegador: "+safeError(e));}
   finally{clearTimeout(deadline);process.exit(code);}
@@ -191,6 +200,6 @@ function releaseStaleChromiumLock(){
   log("Bloqueo obsoleto de Chromium retirado; sesión de WhatsApp conservada");
 }
 (async()=>{
-  try{releaseStaleChromiumLock();await client.initialize();}
+  try{resourceSnapshot();if(mode==="setup")resourceTimer=setInterval(resourceSnapshot,30000);releaseStaleChromiumLock();await client.initialize();}
   catch(e){log("No se pudo iniciar WhatsApp: "+safeError(e));await shutdown(1);}
 })();
