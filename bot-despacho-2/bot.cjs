@@ -1,0 +1,90 @@
+const fs=require("node:fs");
+const path=require("node:path");
+const {Client,LocalAuth}=require("whatsapp-web.js");
+const {matches,format}=require("./filter.cjs");
+const env=process.env;
+const mode=env.BOT_MODE||"off";
+if(!["off","setup","dry-run","live"].includes(mode)) throw Error("BOT_MODE inválido");
+if(mode==="off"){console.log("BOT desactivado");process.exit(0);}
+const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
+if(!dir) throw Error("Configure volumen persistente /data antes de iniciar");
+fs.mkdirSync(dir,{recursive:true});
+const file=path.join(dir,"dispatch-state.json");
+const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{startedAt:new Date().toISOString(),sinceId:null,pending:null};
+function save(){const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify(state),{mode:0o600});fs.renameSync(tmp,file);}
+const phone=env.WA_PHONE_NUMBER||"";
+if(phone&&!/^\d{8,15}$/.test(phone)) throw Error("WA_PHONE_NUMBER debe contener solo dígitos internacionales");
+if(mode!=="setup"&&!env.X_BEARER_TOKEN) throw Error("Falta X_BEARER_TOKEN");
+if(!env.WA_GROUP_NAME&&!env.WA_GROUP_ID) throw Error("Falta destino WhatsApp");
+const rawSeconds=Number(env.POLL_SECONDS||60);
+if(!Number.isFinite(rawSeconds)||rawSeconds<30) throw Error("POLL_SECONDS debe ser >=30");
+const client=new Client({
+  authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
+  ...(phone?{pairWithPhoneNumber:{phoneNumber:phone,showNotification:true,intervalMs:180000}}:{}),
+  puppeteer:{headless:true,executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage"]}
+});
+let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
+const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
+client.on("code",code=>{if(env.WA_PAIR_LOG==="true") log("Código de vinculación privado: "+code);else log("Código generado; habilite WA_PAIR_LOG temporalmente");});
+client.on("qr",()=>log("Sin sesión. Configure WA_PHONE_NUMBER para vincular por código."));
+client.on("auth_failure",()=>{ready=false;log("Fallo de autenticación; revisar sesión");});
+client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");process.exit(1);});
+async function api(endpoint,params={}){
+  const url=new URL("https://api.x.com/2/"+endpoint);
+  for(const [key,val] of Object.entries(params)) if(val!==undefined&&val!==null) url.searchParams.set(key,String(val));
+  const r=await fetch(url,{headers:{Authorization:"Bearer "+env.X_BEARER_TOKEN},signal:AbortSignal.timeout(20000)});
+  if(!r.ok) {const e=Error("X HTTP "+r.status);e.pause=[401,402,403,429].includes(r.status);throw e;}
+  return r.json();
+}
+async function findGroup(){
+  const chats=await client.getChats();
+  const groups=chats.filter(c=>c.isGroup && (env.WA_GROUP_ID?c.id._serialized===env.WA_GROUP_ID:c.name===env.WA_GROUP_NAME));
+  if(groups.length!==1) throw Error("Destino no encontrado o ambiguo; revisar grupo");
+  return groups[0].id._serialized;
+}
+async function poll(){
+  if(!ready||running||stopped||mode==="setup") return;
+  running=true;
+  try{
+    if(state.pending) {stopped=true;throw Error("Envío anterior incierto; revisar manualmente antes de reanudar");}
+    if(!userId) userId=(await api("users/by/username/Central_CBT")).data?.id;
+    if(!userId) throw Error("No se obtuvo ID de la cuenta X");
+    if(!fs.existsSync(file)) save();
+    const params={"max_results":100,"tweet.fields":"created_at,note_tweet,author_id","exclude":"retweets",...(state.sinceId?{since_id:state.sinceId}:{start_time:state.startedAt})};
+    let next, pages=0;const posts=new Map();
+    do{
+      const result=await api("users/"+userId+"/tweets",{...params,pagination_token:next});
+      for(const p of result.data||[]) if(p.author_id===userId && /^\d+$/.test(p.id)) posts.set(p.id,p);
+      next=result.meta?.next_token;
+      if(++pages>=10&&next) throw Error("Demasiadas páginas; revisar atraso antes de continuar");
+    }while(next);
+    const sorted=[...posts.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+    for(const original of sorted){
+      if(!ready||stopped) break;
+      if(state.sinceId&&BigInt(original.id)<=BigInt(state.sinceId)) continue;
+      const post={...original,text:original.note_tweet?.text||original.text};
+      if(matches(post.text)){
+        if(mode==="live"){
+          // Persist intent first. Ambiguous sends halt instead of automatically duplicating.
+          state.pending=post.id;save();
+          await client.sendMessage(groupId,format(post),{linkPreview:false});
+          state.pending=null;
+          log("Enviado ID "+post.id);
+        }else log("Simulación: coincide ID "+post.id);
+      }
+      state.sinceId=post.id;save();
+    }
+  }catch(e){log(e.message||"Error");if(e.pause||state.pending){stopped=true;log("Lectura pausada; revisar credenciales, saldo o envío incierto");}}
+  finally{running=false;}
+}
+client.on("ready",async()=>{
+  try{
+    groupId=await findGroup();ready=true;
+    log("WhatsApp y destino verificados; modo "+mode);
+    if(mode==="setup") return;
+    await poll();
+    if(!timer) timer=setInterval(poll,rawSeconds*1000);
+  }catch(e){ready=false;log(e.message||"Error de configuración");}
+});
+process.on("SIGTERM",async()=>{stopped=true;clearInterval(timer);try{await client.destroy();}finally{process.exit(0);}});
+client.initialize().catch(()=>{log("No se pudo iniciar WhatsApp");process.exit(1);});
