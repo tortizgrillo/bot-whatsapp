@@ -1,8 +1,8 @@
 FROM node:22-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates chromium fonts-liberation && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY . .
-RUN node --check baileys.mjs && npm test
+RUN node --check baileys.mjs && node --check web-integration.mjs && npm test
 CMD ["node","baileys.mjs"]
