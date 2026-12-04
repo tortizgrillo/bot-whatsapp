@@ -69,7 +69,8 @@ export function selectPosts(rows,userId,since){
  return [...map.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
 }
 export async function runApiDry({dir,log,signal,matches,format,env=process.env,fetcher=fetch}){
- if(env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
+ const probe=env.X_API_MODE==="probe-once";
+ if(!probe&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
  const cfg=oauthConfig(env),file=tokenFile(dir),checkpoint=path.join(dir,"x-api-checkpoint-v1.json");
  if(!fs.existsSync(file)){log("X API: falta autorización OAuth");return;}
  const seconds=Number(env.X_POLL_SECONDS||2);
@@ -80,6 +81,23 @@ export async function runApiDry({dir,log,signal,matches,format,env=process.env,f
    const r=await fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
    if(!r.ok){const e=Error("X API HTTP "+r.status);e.status=r.status;e.reset=Number(r.headers.get("x-rate-limit-reset"));throw e;}
    const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
+ }
+ if(probe){
+   const marker=path.join(dir,"x-api-probe-v1.json");
+   try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}catch(e){if(e.code==="EEXIST"){log("X API: prueba única ya registrada");return;}throw e;}
+   try{
+     const me=await get(API+"/2/users/me");
+     if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta incorrecta");
+     log("X API: identidad Central_CBT verificada");
+     const q=new URLSearchParams({max_results:"5","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets"});
+     const result=await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
+     const posts=selectPosts(result.data||[],me.data.id,null);
+     const count=posts.filter(p=>matches(p.text)).length;
+     for(const p of posts.filter(p=>matches(p.text)))format(p);
+     write(marker,{state:"success",count:posts.length,matches:count});
+     log("X API: prueba única correcta; publicaciones "+posts.length+"; coincidencias "+count+"; sin envíos ni lectura continua");
+   }catch(e){write(marker,{state:"failed",http:e.status||null});log("X API: prueba única detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"identidad o respuesta no válida")+"; sin reintento");}
+   return;
  }
  const me=await get(API+"/2/users/me");
  if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta X distinta de Central_CBT");
