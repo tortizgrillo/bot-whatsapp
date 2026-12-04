@@ -12,7 +12,7 @@ fs.mkdirSync(dir,{recursive:true});
 const file=path.join(dir,mode==="dry-run"?"dispatch-dry-run.json":"dispatch-state.json");
 const state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{startedAt:new Date().toISOString(),sinceId:null,pending:null};
 function save(){const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify(state),{mode:0o600});fs.renameSync(tmp,file);}
-const phone=env.WA_PHONE_NUMBER||"";
+const phone=env.WA_PAIR_METHOD==="qr"?"":(env.WA_PHONE_NUMBER||"");
 if(phone&&!/^\d{8,15}$/.test(phone)) throw Error("WA_PHONE_NUMBER debe contener solo dígitos internacionales");
 if(mode!=="setup"&&!env.X_BEARER_TOKEN) throw Error("Falta X_BEARER_TOKEN");
 if(!env.WA_GROUP_NAME&&!env.WA_GROUP_ID) throw Error("Falta destino WhatsApp");
@@ -26,7 +26,15 @@ const client=new Client({
 let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
 const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
 client.on("code",code=>{if(env.WA_PAIR_LOG==="true") log("Código de vinculación privado: "+code);else log("Código generado; habilite WA_PAIR_LOG temporalmente");});
-client.on("qr",()=>log("Sin sesión. Configure WA_PHONE_NUMBER para vincular por código."));
+client.on("qr",async qr=>{
+  if(mode!=="setup" || env.WA_QR_LOG!=="true"){log("QR generado; habilite WA_QR_LOG solo en modo setup");return;}
+  try{
+    const png=await require("qrcode").toDataURL(qr,{errorCorrectionLevel:"M",scale:5,margin:4});
+    log("QR PRIVADO (copiar desde data:image): "+png);
+  }catch(e){log("Error al generar imagen QR");}
+});
+client.on("authenticated",()=>log("WhatsApp autenticado; esperando sincronización"));
+client.on("loading_screen",(percent)=>log("Sincronización WhatsApp: "+percent+"%"));
 client.on("auth_failure",()=>{ready=false;log("Fallo de autenticación; revisar sesión");});
 client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");process.exit(1);});
 async function api(endpoint,params={}){
