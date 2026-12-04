@@ -1,0 +1,115 @@
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
+import {randomBytes,createHash,timingSafeEqual} from "node:crypto";
+import {setTimeout as sleep} from "node:timers/promises";
+const API="https://api.x.com";
+const validId=x=>typeof x==="string"&&/^\d{1,25}$/.test(x);
+function write(file,obj){fs.writeFileSync(file+".tmp",JSON.stringify(obj),{mode:0o600});fs.renameSync(file+".tmp",file);}
+function read(file){return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):null;}
+const tokenFile=dir=>path.join(dir,"x-oauth-v1.json");
+function safeEqual(a,b){const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);}
+function oauthConfig(env){
+ const domain=env.RAILWAY_PUBLIC_DOMAIN;
+ if(!domain||!/^[a-z0-9.-]+$/i.test(domain)||!env.X_CLIENT_ID||!env.X_CLIENT_SECRET)throw Error("Configuración OAuth incompleta");
+ return {id:env.X_CLIENT_ID,secret:env.X_CLIENT_SECRET,redirect:"https://"+domain+"/x/callback"};
+}
+async function exchange(cfg,params,fetcher=fetch){
+ const resp=await fetcher(API+"/2/oauth2/token",{method:"POST",redirect:"error",headers:{"Authorization":"Basic "+Buffer.from(cfg.id+":"+cfg.secret).toString("base64"),"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(params),signal:AbortSignal.timeout(20000)});
+ if(!resp.ok)throw Error("OAuth HTTP "+resp.status);
+ const t=await resp.json();
+ if(!t.access_token||!t.refresh_token||!Number.isFinite(Number(t.expires_in)))throw Error("Token incompleto");
+ return {access:t.access_token,refresh:t.refresh_token,expires:Date.now()+Number(t.expires_in)*1000};
+}
+export function startOAuth({dir,log,env=process.env}){
+ if(env.X_OAUTH_SETUP!=="true")return null;
+ let cfg;
+ try{cfg=oauthConfig(env);if(!env.X_SETUP_PASSWORD||env.X_SETUP_PASSWORD.length<16)throw Error("Falta clave privada de configuración");}
+ catch{log("X OAuth: faltan variables privadas; servidor de vinculación desactivado");return null;}
+ let pending=null,busy=false;
+ const server=http.createServer(async(req,res)=>{
+   res.setHeader("Cache-Control","no-store");res.setHeader("Referrer-Policy","no-referrer");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'");
+   const reply=(status,msg)=>{res.writeHead(status,{"Content-Type":"text/plain; charset=utf-8"});res.end(msg);};
+   try{
+     const u=new URL(req.url,"https://"+env.RAILWAY_PUBLIC_DOMAIN);
+     if(req.method!=="GET")return reply(405,"Método no permitido");
+     if(u.pathname==="/x/connect"){
+       const expected="Basic "+Buffer.from("admin:"+env.X_SETUP_PASSWORD).toString("base64");
+       if(!safeEqual(req.headers.authorization||"",expected)){res.setHeader("WWW-Authenticate",'Basic realm="BOT Despacho X"');return reply(401,"Acceso privado");}
+       if(busy)return reply(409,"Autorización en curso");
+       if(fs.existsSync(tokenFile(dir)))return reply(409,"Ya hay una sesión X guardada. No se reemplaza automáticamente.");
+       const verifier=randomBytes(48).toString("base64url"),state=randomBytes(32).toString("base64url");
+       pending={verifier,state,expires:Date.now()+600000};
+       const q=new URLSearchParams({response_type:"code",client_id:cfg.id,redirect_uri:cfg.redirect,scope:"tweet.read users.read offline.access",state,code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256"});
+       res.writeHead(302,{Location:"https://x.com/i/oauth2/authorize?"+q});return res.end();
+     }
+     if(u.pathname!=="/x/callback")return reply(404,"No disponible");
+     if(busy||!pending||Date.now()>pending.expires||!safeEqual(u.searchParams.get("state")||"",pending.state))return reply(400,"Autorización inválida o vencida");
+     const p=pending;pending=null;
+     if(!u.searchParams.get("code"))return reply(400,"No se concedió autorización");
+     busy=true;
+     try{const t=await exchange(cfg,{grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:cfg.redirect,code_verifier:p.verifier});write(tokenFile(dir),t);log("X OAuth: sesión guardada; lectura aún no validada");return reply(200,"Autorización guardada. No se han leído publicaciones ni enviado despachos. Puedes cerrar esta pestaña.");}
+     finally{busy=false;}
+   }catch{log("X OAuth: error de autorización; detalles privados omitidos");return reply(502,"No se pudo completar la autorización. Revisa configuración y vuelve a conectar.");}
+ });
+ server.requestTimeout=30000;server.headersTimeout=10000;
+ server.on("error",()=>log("X OAuth: servidor de vinculación no disponible"));
+ server.listen(Number(env.PORT||3000),"0.0.0.0",()=>log("X OAuth: vinculación privada disponible"));
+ return server;
+}
+export function selectPosts(rows,userId,since){
+ if(!Array.isArray(rows)||!validId(userId))throw Error("Respuesta X inválida");
+ const map=new Map();
+ for(const p of rows){
+   if(!validId(p.id)||p.author_id!==userId||typeof p.text!=="string"||!Number.isFinite(Date.parse(p.created_at)))throw Error("Publicación X inválida");
+   const text=p.note_tweet?.text||p.text;
+   if(typeof text!=="string"||!text.trim()||/\u2026$/.test(text))throw Error("Publicación incompleta");
+   if(!since||BigInt(p.id)>BigInt(since))map.set(p.id,{id:p.id,text,created_at:p.created_at});
+ }
+ return [...map.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+}
+export async function runApiDry({dir,log,signal,matches,format,env=process.env,fetcher=fetch}){
+ if(env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
+ const cfg=oauthConfig(env),file=tokenFile(dir),checkpoint=path.join(dir,"x-api-checkpoint-v1.json");
+ if(!fs.existsSync(file)){log("X API: falta autorización OAuth");return;}
+ const seconds=Number(env.X_POLL_SECONDS||2);
+ if(!Number.isFinite(seconds)||seconds<2)throw Error("Intervalo inválido");
+ async function get(url){
+   let t=read(file);
+   if(Date.now()+60000>=t.expires){t=await exchange(cfg,{grant_type:"refresh_token",refresh_token:t.refresh},fetcher);write(file,t);}
+   const r=await fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+   if(!r.ok){const e=Error("X API HTTP "+r.status);e.status=r.status;e.reset=Number(r.headers.get("x-rate-limit-reset"));throw e;}
+   const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
+ }
+ const me=await get(API+"/2/users/me");
+ if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta X distinta de Central_CBT");
+ const uid=me.data.id;
+ let state=read(checkpoint);
+ if(state&&state.uid!==uid)throw Error("Identidad X cambió");
+ if(state?.since&&!validId(state.since))throw Error("Checkpoint inválido");
+ log("X API: identidad Central_CBT confirmada; simulación sin envíos");
+ while(!signal.aborted){
+   const start=Date.now();
+   try{
+     const q=new URLSearchParams({max_results:state?"100":"5","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets"});
+     if(state?.since)q.set("since_id",state.since);else if(state?.start)q.set("start_time",state.start);
+     const started=new Date().toISOString();
+     let page=0,next,rows=[];
+     do{
+       if(++page>5)throw Error("Demasiadas páginas; revisión manual");
+       if(next)q.set("pagination_token",next);
+       const r=await get(API+"/2/users/"+uid+"/tweets?"+q);
+       rows.push(...(r.data||[]));next=state?r.meta?.next_token:null;
+     }while(next);
+     const posts=selectPosts(rows,uid,state?.since);
+     if(!state){state={uid,since:posts.at(-1)?.id||null,start:started};log("X API: punto de partida registrado; sin historial");}
+     else for(const p of posts){if(matches(p.text)){format(p);log("X API: coincidencia simulada ID "+p.id+"; sin envío");}state.since=p.id;}
+     write(checkpoint,state);
+   }catch(e){
+     if(signal.aborted)return;
+     if(e.status===429){const delay=Math.max(60000,Math.min(900000,(e.reset*1000-Date.now())||60000));log("X API: límite temporal; pausa de "+Math.ceil(delay/1000)+" segundos");await sleep(delay,undefined,{signal});continue;}
+     throw e;
+   }
+   await sleep(Math.max(0,seconds*1000-(Date.now()-start)),undefined,{signal});
+ }
+}
