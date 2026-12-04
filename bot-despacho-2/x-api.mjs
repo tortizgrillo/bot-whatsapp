@@ -85,7 +85,9 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,e
    const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
  }
  if(historical){
-   const marker=path.join(dir,"x-historical-self-test-v1.json");
+   const testId=env.X_HISTORICAL_TEST_ID||"v1";
+   if(!/^[a-z0-9-]{1,32}$/.test(testId))throw Error("Identificador de prueba inválido");
+   const marker=path.join(dir,"x-historical-self-test-"+testId+".json");
    if(typeof sendPrivateTest!=="function")throw Error("Destino privado no disponible");
    try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}catch(e){if(e.code==="EEXIST"){log("X prueba histórica: ya registrada; no se repite");return;}throw e;}
    try{
@@ -93,8 +95,10 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,e
      if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta incorrecta");
      const cutoff=Date.now()-600000;
      const q=new URLSearchParams({max_results:"10","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets",end_time:new Date(cutoff).toISOString()});
-     const result=await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
-     const posts=selectPosts(result.data||[],me.data.id,null);
+     const prior=testId==="v2"?read(path.join(dir,"x-historical-self-test-v1.json")):null;
+     if(testId==="v2"&&!validId(prior?.id))throw Error("No se encontró ID de la prueba original");
+     const result=prior?await get(API+"/2/tweets/"+prior.id+"?"+new URLSearchParams({"tweet.fields":"author_id,created_at,note_tweet"})):await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
+     const posts=selectPosts(prior?[result.data]:result.data||[],me.data.id,null);
      const selected=posts.filter(p=>Date.parse(p.created_at)<cutoff&&matches(p.text)).at(-1);
      if(!selected){write(marker,{state:"no-match",read:posts.length});log("X prueba histórica: no hubo coincidencias en las publicaciones leídas; sin envío");return;}
      const date=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(selected.created_at));
