@@ -28,18 +28,26 @@ const client=new Client({
   authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
   webVersionCache:{type:"none"},
   ...(phone?{pairWithPhoneNumber:{phoneNumber:phone,showNotification:true,intervalMs:180000}}:{}),
-  puppeteer:{headless:env.WA_HEADFUL!=="true",executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows","--disk-cache-dir=/tmp/bot-wa-cache","--disk-cache-size=16777216","--media-cache-size=8388608"]}
+  puppeteer:{headless:env.WA_HEADFUL!=="true",executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--disable-gpu","--renderer-process-limit=2","--js-flags=--max-old-space-size=384","--disk-cache-dir=/tmp/bot-wa-cache","--disk-cache-size=16777216","--media-cache-size=8388608"]}
 });
 let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
 const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
-let authTimer=null, readyEvent=false, resourceTimer=null;
+let authTimer=null, readyEvent=false, resourceTimer=null, initialOomKills=null;
 function resourceSnapshot(){
   const read=(p)=>{try{return fs.readFileSync(p,"utf8").trim();}catch{return null;}};
   const mem=(s)=>s&&/^\d+$/.test(s)?Math.round(Number(s)/1048576):s;
   const events=read("/sys/fs/cgroup/memory.events");
   let volume=null;
   try{const v=fs.statfsSync(dir);volume={totalMB:Math.round(v.blocks*v.bsize/1048576),freeMB:Math.round(v.bavail*v.bsize/1048576)};}catch{}
-  log("Recursos: "+JSON.stringify({ramMB:mem(read("/sys/fs/cgroup/memory.current")),limiteRamMB:mem(read("/sys/fs/cgroup/memory.max")),eventosMemoria:events?Object.fromEntries(events.split("\n").map(s=>s.split(/\s+/)).filter(a=>a.length===2)):null,volumen:volume,nodeRSSMB:Math.round(process.memoryUsage().rss/1048576)}));
+  log("Recursos: "+JSON.stringify({ramMB:mem(read("/sys/fs/cgroup/memory.current")),picoRamMB:mem(read("/sys/fs/cgroup/memory.peak")),limiteRamMB:mem(read("/sys/fs/cgroup/memory.max")),eventosMemoria:events?Object.fromEntries(events.split("\n").map(s=>s.split(/\s+/)).filter(a=>a.length===2)):null,volumen:volume,nodeRSSMB:Math.round(process.memoryUsage().rss/1048576)}));
+}
+function checkResources(){
+  resourceSnapshot();
+  let kills=null;
+  try{const line=fs.readFileSync("/sys/fs/cgroup/memory.events","utf8").match(/^oom_kill\s+(\d+)$/m);if(line)kills=Number(line[1]);}catch{}
+  if(kills===null)return;
+  if(initialOomKills===null){initialOomKills=kills;return;}
+  if(kills>initialOomKills&&!closing&&!readyEvent){log("Nuevo evento OOM: se detiene la prueba sin borrar la sesión ni reiniciar");void shutdown(1);}
 }
 function clearAuthTimer(){clearTimeout(authTimer);authTimer=null;}
 function armAuthTimer(){
@@ -72,7 +80,7 @@ client.on("qr",async qr=>{
     log("QR PRIVADO (copiar desde data:image): "+png);
   }catch(e){log("Error al generar imagen QR");}
 });
-client.on("authenticated",()=>{log("WhatsApp autenticado; esperando sincronización");armAuthTimer();});
+client.on("authenticated",()=>{log("WhatsApp autenticado; esperando sincronización");client.pupPage?.once("error",()=>log("Chromium: proceso de página no disponible"));armAuthTimer();});
 client.on("loading_screen",(percent)=>log("Sincronización WhatsApp: "+percent+"%"));
 client.on("auth_failure",()=>{clearAuthTimer();ready=false;log("Fallo de autenticación; revisar sesión");});
 client.on("disconnected",()=>{ready=false;log("WhatsApp desconectado");void shutdown(1);});
@@ -201,6 +209,6 @@ function releaseStaleChromiumLock(){
   log("Bloqueo obsoleto de Chromium retirado; sesión de WhatsApp conservada");
 }
 (async()=>{
-  try{resourceSnapshot();if(mode==="setup")resourceTimer=setInterval(resourceSnapshot,30000);releaseStaleChromiumLock();await client.initialize();}
+  try{checkResources();if(mode==="setup")resourceTimer=setInterval(checkResources,10000);releaseStaleChromiumLock();await client.initialize();}
   catch(e){log("No se pudo iniciar WhatsApp: "+safeError(e));await shutdown(1);}
 })();
