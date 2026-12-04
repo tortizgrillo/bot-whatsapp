@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {runLive} from "./live.mjs";
 import path from "node:path";
 import http from "node:http";
 import {randomBytes,createHash,timingSafeEqual} from "node:crypto";
@@ -68,11 +69,12 @@ export function selectPosts(rows,userId,since){
  }
  return [...map.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
 }
-export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,env=process.env,fetcher=fetch}){
+export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,sendGroup,groupId,env=process.env,fetcher=fetch}){
+ const live=env.X_API_MODE==="live";
  const historical=env.X_API_MODE==="historical-self-test";
  const probe=env.X_API_MODE==="probe-once";
  const trial=env.X_API_MODE==="trial";
- if(!historical&&!probe&&!trial&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
+ if(!live&&!historical&&!probe&&!trial&&env.X_API_MODE!=="dry-run"){log("X API: lectura desactivada");return;}
  const cfg=oauthConfig(env),file=tokenFile(dir),checkpoint=path.join(dir,"x-api-checkpoint-v1.json");
  if(!fs.existsSync(file)){log("X API: falta autorización OAuth");return;}
  const seconds=Number(env.X_POLL_SECONDS||2);
@@ -160,6 +162,7 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,e
  const me=await get(API+"/2/users/me");
  if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta X distinta de Central_CBT");
  const uid=me.data.id;
+ if(live)return runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId});
  let state=read(checkpoint);
  if(state&&state.uid!==uid)throw Error("Identidad X cambió");
  if(state?.since&&!validId(state.since))throw Error("Checkpoint inválido");
