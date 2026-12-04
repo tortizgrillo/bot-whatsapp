@@ -95,8 +95,8 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,e
      if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta incorrecta");
      const cutoff=Date.now()-600000;
      const q=new URLSearchParams({max_results:"10","tweet.fields":"author_id,created_at,note_tweet",exclude:"retweets",end_time:new Date(cutoff).toISOString()});
-     const prior=testId==="v2"?read(path.join(dir,"x-historical-self-test-v1.json")):null;
-     if(testId==="v2"&&!validId(prior?.id))throw Error("No se encontró ID de la prueba original");
+     const prior=["v2","v3"].includes(testId)?read(path.join(dir,"x-historical-self-test-v1.json")):null;
+     if(["v2","v3"].includes(testId)&&!validId(prior?.id))throw Error("No se encontró ID de la prueba original");
      const result=prior?await get(API+"/2/tweets/"+prior.id+"?"+new URLSearchParams({"tweet.fields":"author_id,created_at,note_tweet"})):await get(API+"/2/users/"+me.data.id+"/tweets?"+q);
      const posts=selectPosts(prior?[result.data]:result.data||[],me.data.id,null);
      const selected=posts.filter(p=>Date.parse(p.created_at)<cutoff&&matches(p.text)).at(-1);
