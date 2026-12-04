@@ -26,8 +26,9 @@ const rawSeconds=Number(source==="web"?(env.WEB_POLL_SECONDS||2):(env.POLL_SECON
 if(!Number.isFinite(rawSeconds)||rawSeconds<minSeconds) throw Error("POLL_SECONDS debe ser >="+minSeconds);
 const client=new Client({
   authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
+  webVersionCache:{type:"none"},
   ...(phone?{pairWithPhoneNumber:{phoneNumber:phone,showNotification:true,intervalMs:180000}}:{}),
-  puppeteer:{headless:true,executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows","--disk-cache-dir=/tmp/bot-wa-cache","--disk-cache-size=16777216","--media-cache-size=8388608"]}
+  puppeteer:{headless:env.WA_HEADFUL!=="true",executablePath:env.PUPPETEER_EXECUTABLE_PATH||"/usr/bin/chromium",args:["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage","--disable-gpu","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows","--disk-cache-dir=/tmp/bot-wa-cache","--disk-cache-size=16777216","--media-cache-size=8388608"]}
 });
 let ready=false, stopped=false, running=false, groupId=null, userId=null, timer=null;
 const log=(msg)=>console.log(new Date().toISOString()+" "+msg);
@@ -59,7 +60,7 @@ function armAuthTimer(){
       log("Diagnóstico técnico: "+JSON.stringify(probe));
     }catch(e){log("Diagnóstico del navegador: "+safeError(e));}
     if(readyEvent||closing)return;
-    log("Reinicio controlado del navegador; no se elimina la sesión");
+    log("Se detiene el navegador para revisar diagnóstico; no se elimina la sesión");
     await shutdown(1);
   },240000);
 }
