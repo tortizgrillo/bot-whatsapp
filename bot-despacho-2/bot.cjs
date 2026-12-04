@@ -22,7 +22,7 @@ if(mode!=="setup"&&source==="web"&&env.X_AUTHORIZED_WEB_READ!=="true")throw Erro
 if(mode==="live"&&source==="web")throw Error("Fuente web experimental: solo simulación hasta validar cobertura");
 if(!env.WA_GROUP_NAME&&!env.WA_GROUP_ID) throw Error("Falta destino WhatsApp");
 const minSeconds=source==="web"?2:30;
-const rawSeconds=Number(env.POLL_SECONDS||(source==="web"?2:60));
+const rawSeconds=Number(source==="web"?(env.WEB_POLL_SECONDS||2):(env.POLL_SECONDS||60));
 if(!Number.isFinite(rawSeconds)||rawSeconds<minSeconds) throw Error("POLL_SECONDS debe ser >="+minSeconds);
 const client=new Client({
   authStrategy:new LocalAuth({dataPath:path.join(dir,"wa-auth")}),
@@ -103,7 +103,13 @@ client.on("ready",async()=>{
   try{
     groupId=await findGroup();ready=true;
     log("WhatsApp y destino verificados; modo "+mode);
-    if(mode==="setup") return;
+    if(mode==="setup"){
+      log("Diagnóstico: fuente "+source+"; intervalo objetivo "+rawSeconds+" segundos; envíos desactivados");
+      const example={text:"10-0-1 CALLE DE PRUEBA / ESQUINA DE PRUEBA RX-5, B-9"};
+      if(!matches(example.text)||!format(example).includes("*MM*: RX-5, B-9"))throw Error("Falló prueba de formato");
+      log("Prueba interna de filtro y formato correcta; ningún mensaje enviado");
+      return;
+    }
     await poll();
     if(!timer) timer=setInterval(poll,rawSeconds*1000);
   }catch(e){ready=false;log(e.message||"Error de configuración");}
