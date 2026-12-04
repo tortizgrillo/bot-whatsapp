@@ -2,7 +2,7 @@ import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers,jidNormaliz
 import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
-import {probePublic,probeRenderedOnce,runAuthorizedSimulation} from "./web-integration.mjs";
+import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format}=require("./filter.cjs");
@@ -20,6 +20,8 @@ const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 const webAbort=new AbortController();
+const oauthServer=startOAuth({dir,log,env});
+let apiStarted=false;
 let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null,stableTimer=null;
 const transient=new Set([DisconnectReason.restartRequired,DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.unavailableService].filter(Number.isInteger));
 const reconnectDelays=[2000,5000,15000,30000,60000,120000];
@@ -30,7 +32,7 @@ function resources(){
   }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
 }
 async function stop(code){
-  if(closing)return;closing=true;webAbort.abort();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
+  if(closing)return;closing=true;webAbort.abort();oauthServer?.close();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
@@ -84,10 +86,7 @@ async function connect(){
         log("WhatsApp y destino verificados; modo setup Baileys");
         log("Prueba de formato correcta; ningún mensaje enviado al grupo.");
         if(!disconnected&&!closing&&socket===sock)await selfTest(sock);
-        void (async()=>{await probePublic(dir,log,env);await probeRenderedOnce(dir,log,env);})().catch(()=>log("X: diagnóstico no disponible"));
-        if(env.X_AUTHORIZED_WEB_READ==="true"&&env.X_WEB_SIMULATION==="true"){
-          void runAuthorizedSimulation({dir,log,env,signal:webAbort.signal}).catch(()=>log("X: simulación detenida por error o restricción; sin envíos"));
-        }else log("Lectura automatizada X desactivada; autorización y validación pendientes.");
+        if(!apiStarted){apiStarted=true;void runApiDry({dir,log,signal:webAbort.signal,matches,format,env}).catch(e=>log("X API: simulación detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta")+"; sin envíos"));}
       }
       if(update.connection==="close"){
         disconnected=true;clearTimeout(stableTimer);
