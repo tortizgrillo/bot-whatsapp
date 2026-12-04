@@ -5,10 +5,14 @@ import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
-const {matches,format}=require("./filter.cjs");
+const {matches,format,parseDispatch,filteredUnits}=require("./filter.cjs");
+const dispatchMatches=text=>{const parsed=parseDispatch(text);return parsed?filteredUnits(parsed.units).length>0:matches(text);};
 process.umask(0o077);
 const env=process.env;
-if(env.BOT_MODE!=="setup")throw Error("Solo diagnóstico setup; envíos desactivados.");
+const live=env.BOT_MODE==="live";
+if(env.BOT_MODE!=="setup"&&!live)throw Error("Modo inválido");
+if(live&&(env.X_API_MODE!=="live"||env.WA_LIVE_SEND!=="true"||env.WA_GROUP_NAME!=="DESPACHOS FÜNFTE 🔊"))throw Error("Configuración operativa incompleta");
+if(!live&&env.X_API_MODE==="live")throw Error("Modo operativo no autorizado");
 const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
 if(!dir||!path.isAbsolute(dir))throw Error("Falta volumen persistente");
 const phone=env.WA_PHONE_NUMBER||"";
@@ -21,7 +25,7 @@ fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 const webAbort=new AbortController();
 const oauthServer=startOAuth({dir,log,env});
-let apiStarted=false;
+let apiStarted=false,liveController=null,liveTask=null;
 let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null,stableTimer=null;
 const transient=new Set([DisconnectReason.restartRequired,DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.unavailableService].filter(Number.isInteger));
 const reconnectDelays=[2000,5000,15000,30000,60000,120000];
@@ -32,7 +36,7 @@ function resources(){
   }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
 }
 async function stop(code){
-  if(closing)return;closing=true;webAbort.abort();oauthServer?.close();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
+  if(closing)return;closing=true;webAbort.abort();liveController?.abort();oauthServer?.close();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
@@ -83,9 +87,27 @@ async function connect(){
         const sample={text:"10-0-1 CALLE DE PRUEBA / ESQUINA DE PRUEBA RX-5, B-9"};
         if(!matches(sample.text)||!format(sample).includes("*MM*: RX-5, B-9"))throw Error("formato");
         resources();
-        log("WhatsApp y destino verificados; modo setup Baileys");
+        log("WhatsApp y destino verificados; modo "+env.BOT_MODE+" Baileys");
         log("Prueba de formato correcta; ningún mensaje enviado al grupo.");
-        if(!disconnected&&!closing&&socket===sock)await selfTest(sock);
+        if(disconnected||closing||socket!==sock)return;
+        if(live){
+          if(dest[0].subject!==env.WA_GROUP_NAME||!dest[0].id.endsWith("@g.us"))throw Error("Grupo no autorizado");
+          if(liveTask)await liveTask;
+          if(disconnected||closing||socket!==sock)return;
+          liveController=new AbortController();
+          const signal=liveController.signal;
+          liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,sendGroup:async(message,post,fresh)=>{
+            if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
+            let preview=null;
+            const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
+            if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
+            if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
+            const sent=await sock.sendMessage(dest[0].id,{text:message,linkPreview:preview});
+            return Boolean(sent?.key?.id);
+          },env}).catch(e=>{if(!signal.aborted)log("BOT LIVE: lector detenido; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta"));});
+          return;
+        }
+        await selfTest(sock);
         if(!apiStarted){apiStarted=true;void runApiDry({dir,log,signal:webAbort.signal,matches,format,sendPrivateTest:async message=>{if(closing||disconnected||socket!==sock)throw Error("WhatsApp desconectado");const recipient=jidNormalizedUser(sock.user?.id||"");if(!recipient||!recipient.endsWith("@s.whatsapp.net"))throw Error("Identidad propia no verificable");let preview=null;
 const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
 if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title){preview={...info,"matched-text":url,"canonical-url":url};log("WhatsApp Maps: vista previa obtenida; miniatura "+(preview.jpegThumbnail?"sí":"no"));}else log("WhatsApp Maps: sin metadatos; se conserva enlace");}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
@@ -93,7 +115,7 @@ if(closing||disconnected||socket!==sock)throw Error("WhatsApp desconectado");
 const sent=await sock.sendMessage(recipient,{text:message,linkPreview:preview});return Boolean(sent?.key?.id);},env}).catch(e=>log("X API: simulación detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta")+"; sin envíos"));}
       }
       if(update.connection==="close"){
-        disconnected=true;clearTimeout(stableTimer);
+        disconnected=true;liveController?.abort();clearTimeout(stableTimer);
         const status=update.lastDisconnect?.error?.output?.statusCode;
         log("Conexión cerrada; estado "+(Number.isInteger(status)?status:"desconocido"));
         await saveQueue;
