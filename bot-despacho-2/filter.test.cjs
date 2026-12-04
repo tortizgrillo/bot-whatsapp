@@ -25,3 +25,14 @@ test("calles numeradas y múltiples carros",()=>{
   const p=parseDispatch("10-0 CALLE 2 / AV. LOS PINOS B-5, MX-5 y B-9");
   assert.deepEqual(p,{key:"10-0",street:"CALLE 2",corner:"AV. LOS PINOS",units:"B-5, MX-5 y B-9"});
 });
+
+test("regresión del despacho real con enlace t.co",()=>{
+  const text="10-3-9 TALCAHUANO / 1 PONIENTE RX-5, B-9 https://t.co/60GEGsQefh";
+  assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"TALCAHUANO",corner:"1 PONIENTE",units:"RX-5, B-9"});
+  assert.equal(format({text}),["*Central*","10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: Talcahuano","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Talcahuano%2C%20Chile"].join("\n"));
+  assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1 https://t.co/B5"),false);
+});
+test("enlaces múltiples y salto de línea",()=>{
+  const text="10-0 CALLE 2 / AV. LOS PINOS B-5, MX-5 y B-9\nhttps://t.co/abc https://t.co/def";
+  assert.equal(parseDispatch(text).units,"B-5, MX-5 y B-9");
+});
