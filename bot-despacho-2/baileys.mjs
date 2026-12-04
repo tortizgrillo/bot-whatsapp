@@ -12,7 +12,8 @@ const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
 if(!dir||!path.isAbsolute(dir))throw Error("Falta volumen persistente");
 const phone=env.WA_PHONE_NUMBER||"";
 if(!/^\d{8,15}$/.test(phone))throw Error("Número de vinculación no configurado");
-const profile=path.join(dir,"wa-baileys-auth");
+const qrMode=env.WA_PAIR_METHOD==="qr";
+const profile=path.join(dir,qrMode?"wa-baileys-qr-auth":"wa-baileys-auth");
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null;
@@ -39,7 +40,12 @@ async function connect(){
   sock.ev.on("connection.update",async update=>{
     if(closing||socket!==sock)return;
     try{
-      if(update.qr&&!state.creds.registered&&!pairRequested){
+      if(update.qr&&!state.creds.registered&&qrMode){
+        if(env.WA_QR_LOG!=="true"){log("QR disponible; visualización desactivada");return;}
+        const image=await require("qrcode").toDataURL(update.qr,{errorCorrectionLevel:"M",scale:5,margin:4});
+        if(!closing&&socket===sock&&!opened)log("QR PRIVADO: "+image);
+      }
+      if(update.qr&&!state.creds.registered&&!qrMode&&!pairRequested){
         pairRequested=true;
         if(env.WA_PAIR_LOG!=="true"){log("Vinculación pendiente; habilitar WA_PAIR_LOG temporalmente");return;}
         const code=await sock.requestPairingCode(phone);
