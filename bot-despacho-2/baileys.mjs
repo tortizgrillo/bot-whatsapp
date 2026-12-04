@@ -86,7 +86,7 @@ async function connect(){
         log("WhatsApp y destino verificados; modo setup Baileys");
         log("Prueba de formato correcta; ningún mensaje enviado al grupo.");
         if(!disconnected&&!closing&&socket===sock)await selfTest(sock);
-        if(!apiStarted){apiStarted=true;void runApiDry({dir,log,signal:webAbort.signal,matches,format,env}).catch(e=>log("X API: simulación detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta")+"; sin envíos"));}
+        if(!apiStarted){apiStarted=true;void runApiDry({dir,log,signal:webAbort.signal,matches,format,sendPrivateTest:async message=>{if(closing||disconnected||socket!==sock)throw Error("WhatsApp desconectado");const recipient=jidNormalizedUser(sock.user?.id||"");if(!recipient||!recipient.endsWith("@s.whatsapp.net"))throw Error("Identidad propia no verificable");const sent=await sock.sendMessage(recipient,{text:message});return Boolean(sent?.key?.id);},env}).catch(e=>log("X API: simulación detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta")+"; sin envíos"));}
       }
       if(update.connection==="close"){
         disconnected=true;clearTimeout(stableTimer);
