@@ -2,7 +2,7 @@ import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers} from "@whi
 import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
-import {probePublic,runAuthorizedSimulation} from "./web-integration.mjs";
+import {probePublic,probeRenderedOnce,runAuthorizedSimulation} from "./web-integration.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format}=require("./filter.cjs");
@@ -64,7 +64,7 @@ async function connect(){
         resources();
         log("WhatsApp y destino verificados; modo setup Baileys");
         log("Prueba de formato correcta; ningún mensaje enviado.");
-        void probePublic(dir,log,env).catch(()=>log("X: no se pudo iniciar el diagnóstico HTTP"));
+        void (async()=>{await probePublic(dir,log,env);await probeRenderedOnce(dir,log,env);})().catch(()=>log("X: diagnóstico no disponible"));
         if(env.X_AUTHORIZED_WEB_READ==="true"&&env.X_WEB_SIMULATION==="true"){
           void runAuthorizedSimulation({dir,log,env,signal:webAbort.signal}).catch(()=>log("X: simulación detenida por error o restricción; sin envíos"));
         }else log("Lectura automatizada X desactivada; autorización y validación pendientes.");
