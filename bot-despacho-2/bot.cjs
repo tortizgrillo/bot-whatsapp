@@ -94,5 +94,24 @@ client.on("ready",async()=>{
     if(!timer) timer=setInterval(poll,rawSeconds*1000);
   }catch(e){ready=false;log(e.message||"Error de configuración");}
 });
-process.on("SIGTERM",async()=>{stopped=true;clearInterval(timer);try{await client.destroy();}finally{process.exit(0);}});
-client.initialize().catch(()=>{log("No se pudo iniciar WhatsApp");process.exit(1);});
+function safeError(e){
+  const msg=String(e?.message||e||"Error desconocido")
+    .replace(/https?:\/\/\S+/gi,"[url]")
+    .replace(/data:image\/\S+/gi,"[imagen]")
+    .replace(/\b(?:Bearer|token|password|secret)\s*[:= ]\s*\S+/gi,"[credencial]")
+    .replace(/\b[A-Za-z0-9_+/=-]{40,}\b/g,"[dato omitido]")
+    .slice(0,1800);
+  return String(e?.name||"Error")+": "+msg;
+}
+let closing=false;
+async function shutdown(code){
+  if(closing)return;
+  closing=true;stopped=true;clearInterval(timer);
+  const deadline=setTimeout(()=>process.exit(code),12000);deadline.unref();
+  try{await client.destroy();}catch(e){log("Cierre de navegador: "+safeError(e));}
+  finally{clearTimeout(deadline);process.exit(code);}
+}
+process.on("SIGTERM",()=>shutdown(0));
+process.on("SIGINT",()=>shutdown(0));
+log("Iniciando WhatsApp en modo "+mode+"; sesión persistente "+(fs.existsSync(path.join(dir,"wa-auth","session"))?"encontrada":"no encontrada"));
+client.initialize().catch(async e=>{log("No se pudo iniciar WhatsApp: "+safeError(e));await shutdown(1);});
