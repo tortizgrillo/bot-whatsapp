@@ -1,0 +1,77 @@
+import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers} from "@whiskeysockets/baileys";
+import pino from "pino";
+import fs from "node:fs";
+import path from "node:path";
+import {createRequire} from "node:module";
+const require=createRequire(import.meta.url);
+const {matches,format}=require("./filter.cjs");
+process.umask(0o077);
+const env=process.env;
+if(env.BOT_MODE!=="setup")throw Error("Solo diagnóstico setup; envíos desactivados.");
+const dir=env.RAILWAY_VOLUME_MOUNT_PATH||env.DATA_DIR;
+if(!dir||!path.isAbsolute(dir))throw Error("Falta volumen persistente");
+const phone=env.WA_PHONE_NUMBER||"";
+if(!/^\d{8,15}$/.test(phone))throw Error("Número de vinculación no configurado");
+const profile=path.join(dir,"wa-baileys-auth");
+fs.mkdirSync(profile,{recursive:true,mode:0o700});
+const log=msg=>console.log(new Date().toISOString()+" "+msg);
+let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null;
+function resources(){
+  try{const read=f=>fs.readFileSync("/sys/fs/cgroup/"+f,"utf8").trim();
+    const mb=s=>/^\d+$/.test(s)?Math.round(Number(s)/1048576):s;
+    log("Recursos Baileys: "+JSON.stringify({ramMB:mb(read("memory.current")),limiteRamMB:mb(read("memory.max"))}));
+  }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
+}
+async function stop(code){
+  if(closing)return;closing=true;clearTimeout(reconnectTimer);clearInterval(timer);
+  const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
+  try{socket?.end(undefined);await saveQueue;}catch{}
+  process.exit(code);
+}
+async function connect(){
+  if(closing)return;
+  const {state,saveCreds}=await useMultiFileAuthState(profile);
+  const sock=makeWASocket({auth:state,logger:pino({level:"silent"}),browser:Browsers.macOS("Desktop"),
+    syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,
+    connectTimeoutMs:30000,defaultQueryTimeoutMs:30000});
+  socket=sock;let pairRequested=false,opened=false;
+  sock.ev.on("creds.update",()=>{saveQueue=saveQueue.then(()=>saveCreds()).catch(()=>{log("No se pudo guardar autenticación; detener");void stop(1);});});
+  sock.ev.on("connection.update",async update=>{
+    if(closing||socket!==sock)return;
+    try{
+      if(update.qr&&!state.creds.registered&&!pairRequested){
+        pairRequested=true;
+        if(env.WA_PAIR_LOG!=="true"){log("Vinculación pendiente; habilitar WA_PAIR_LOG temporalmente");return;}
+        const code=await sock.requestPairingCode(phone);
+        log("Código de vinculación privado: "+code);
+      }
+      if(update.connection==="open"&&!opened){
+        opened=true;log("WhatsApp conectado mediante Baileys; verificando destino");
+        await saveQueue;
+        const groups=Object.values(await sock.groupFetchAllParticipating());
+        const dest=groups.filter(g=>env.WA_GROUP_ID?g.id===env.WA_GROUP_ID:g.subject===env.WA_GROUP_NAME);
+        if(dest.length!==1){log("Grupo destino no encontrado o ambiguo; ningún mensaje enviado");return;}
+        const sample={text:"10-0-1 CALLE DE PRUEBA / ESQUINA DE PRUEBA RX-5, B-9"};
+        if(!matches(sample.text)||!format(sample).includes("*MM*: RX-5, B-9"))throw Error("formato");
+        resources();
+        log("WhatsApp y destino verificados; modo setup Baileys");
+        log("Prueba de formato correcta; ningún mensaje enviado. Lectura X desactivada.");
+      }
+      if(update.connection==="close"){
+        const status=update.lastDisconnect?.error?.output?.statusCode;
+        log("Conexión cerrada; estado "+(Number.isInteger(status)?status:"desconocido"));
+        await saveQueue;
+        if(status===DisconnectReason.restartRequired&&attempt<1&&!closing){
+          attempt++;reconnectTimer=setTimeout(()=>{connect().catch(()=>stop(1));},2000);return;
+        }
+        await stop(1);
+      }
+    }catch(e){log("Diagnóstico Baileys: "+(e?.name||"Error")+"; no se enviaron mensajes");await stop(1);}
+  });
+}
+const timer=setInterval(resources,30000);
+process.on("SIGTERM",()=>void stop(0));
+process.on("SIGINT",()=>void stop(0));
+log("Inicio diagnóstico Baileys; sesión Chromium anterior no se modifica");
+resources();
+connect().catch(()=>{log("No se pudo iniciar Baileys");void stop(1);});
