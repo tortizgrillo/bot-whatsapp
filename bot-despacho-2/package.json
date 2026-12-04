@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node baileys.mjs",
-    "test": "node --test filter.test.cjs x-web-source.test.cjs web-integration.test.mjs"
+    "test": "node --test filter.test.cjs x-web-source.test.cjs web-integration.test.mjs x-api.test.mjs"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.1",
