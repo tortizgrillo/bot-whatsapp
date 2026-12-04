@@ -2,6 +2,7 @@ import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers} from "@whi
 import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
+import {probePublic,runAuthorizedSimulation} from "./web-integration.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format}=require("./filter.cjs");
@@ -16,6 +17,7 @@ const qrMode=env.WA_PAIR_METHOD==="qr";
 const profile=path.join(dir,qrMode?"wa-baileys-qr-auth":"wa-baileys-auth");
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
+const webAbort=new AbortController();
 let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null;
 function resources(){
   try{const read=f=>fs.readFileSync("/sys/fs/cgroup/"+f,"utf8").trim();
@@ -24,7 +26,7 @@ function resources(){
   }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
 }
 async function stop(code){
-  if(closing)return;closing=true;clearTimeout(reconnectTimer);clearInterval(timer);
+  if(closing)return;closing=true;webAbort.abort();clearTimeout(reconnectTimer);clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
@@ -61,7 +63,11 @@ async function connect(){
         if(!matches(sample.text)||!format(sample).includes("*MM*: RX-5, B-9"))throw Error("formato");
         resources();
         log("WhatsApp y destino verificados; modo setup Baileys");
-        log("Prueba de formato correcta; ningún mensaje enviado. Lectura X desactivada.");
+        log("Prueba de formato correcta; ningún mensaje enviado.");
+        void probePublic(dir,log,env).catch(()=>log("X: no se pudo iniciar el diagnóstico HTTP"));
+        if(env.X_AUTHORIZED_WEB_READ==="true"&&env.X_WEB_SIMULATION==="true"){
+          void runAuthorizedSimulation({dir,log,env,signal:webAbort.signal}).catch(()=>log("X: simulación detenida por error o restricción; sin envíos"));
+        }else log("Lectura automatizada X desactivada; autorización y validación pendientes.");
       }
       if(update.connection==="close"){
         const status=update.lastDisconnect?.error?.output?.statusCode;
