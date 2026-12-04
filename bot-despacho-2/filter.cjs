@@ -1,7 +1,11 @@
 const unitPattern = /(?<![\p{L}\p{N}-])(?:RX|MX|B)\s*[-–—]\s*5(?![\p{L}\p{N}-])/iu;
-function matches(text){return typeof text==="string"&&unitPattern.test(text);}
+function cleanText(text){
+  if(typeof text!=="string")return "";
+  return text.trim().replace(/(?:\s+https?:\/\/t\.co\/[A-Za-z0-9]+[.,;]?\s*)+$/iu,"").trim();
+}
+function matches(text){return unitPattern.test(cleanText(text));}
 function parseDispatch(text){
-  const original=typeof text==="string"?text.trim():"";
+  const original=cleanText(text);
   const header=/^(\d{1,3}-\d{1,3}(?:-\d{1,3})?)\s+([\s\S]+)$/.exec(original);
   if(!header)return null;
   const body=header[2].trim();
@@ -14,7 +18,7 @@ function parseDispatch(text){
   return {key:header[1],street:parts[0].trim(),corner:parts[1].trim(),units:list[1].trim()};
 }
 function format(post){
-  const original=typeof post?.text==="string"?post.text.trim():"";
+  const original=cleanText(post?.text);
   const parsed=parseDispatch(original);
   if(!parsed)return ["*Central*",original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
   const {key,street,corner,units}=parsed;
