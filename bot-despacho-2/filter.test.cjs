@@ -1,18 +1,27 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {matches,format}=require("./filter.cjs");
+const {matches,format,parseDispatch}=require("./filter.cjs");
 test("carros exactos y variantes",()=>{
   for(const s of ["B-5","RX-5, B-2","MX - 5","b–5","(B-5)","B-1 y RX-5"]) assert.equal(matches(s),true,s);
   for(const s of ["B-50","RX-55","AB-5","RB-5","B-2","MX-51","RX-5A","RX-5-1",""]) assert.equal(matches(s),false,s);
 });
-test("conserva mensaje completo y fuente",()=>{
-  const p={id:"123",text:"PRUEBA B-5 y B-2",created_at:"2026-12-04T15:00:00Z"};
-  const m=format(p); assert.ok(m.includes(p.text)); assert.ok(m.includes("/status/123"));
+test("formato solicitado y enlace de ubicación",()=>{
+  const m=format({text:"10-0-1 TALCAHUANO / 1 PONIENTE RX-5, B-9"});
+  assert.equal(m,["*Central*","10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: Talcahuano","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Talcahuano%2C%20Chile"].join("\n"));
 });
-
-test("ejemplos de publicaciones Central_CBT",()=>{
+test("ejemplos reales conservan clave y todos los carros",()=>{
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1"),false);
   const text="10-3-9 TALCAHUANO / 1 PONIENTE RX-5, B-9";
   assert.equal(matches(text),true);
-  assert.ok(format({id:"123",text,created_at:"2026-12-04T12:00:00Z"}).includes(text));
+  assert.equal(parseDispatch(text).key,"10-3-9");
+  assert.equal(parseDispatch(text).units,"RX-5, B-9");
+});
+test("refuerzo con formato desconocido conserva texto sin inventar ubicación",()=>{
+  const text="REFUERZO B-5 y B-2";
+  const m=format({text});
+  assert.ok(m.includes(text));assert.ok(!m.includes("google.com"));assert.ok(m.includes("No determinada"));
+});
+test("calles numeradas y múltiples carros",()=>{
+  const p=parseDispatch("10-0 CALLE 2 / AV. LOS PINOS B-5, MX-5 y B-9");
+  assert.deepEqual(p,{key:"10-0",street:"CALLE 2",corner:"AV. LOS PINOS",units:"B-5, MX-5 y B-9"});
 });
