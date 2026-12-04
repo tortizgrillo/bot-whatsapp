@@ -1,4 +1,4 @@
-import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers} from "@whiskeysockets/baileys";
+import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers,jidNormalizedUser} from "@whiskeysockets/baileys";
 import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,6 +35,19 @@ async function stop(code){
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
 }
+async function selfTest(sock){
+  if(env.WA_SELF_TEST_ONCE!=="true")return;
+  const marker=path.join(dir,"wa-self-test-v1.json");
+  const recipient=jidNormalizedUser(sock.user?.id||"");
+  if(!recipient||!recipient.endsWith("@s.whatsapp.net")){log("WhatsApp: prueba privada no iniciada; identidad propia no verificable");return;}
+  try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+  catch(e){if(e.code==="EEXIST"){log("WhatsApp: prueba privada ya registrada; no se repite");return;}throw e;}
+  try{
+    const result=await sock.sendMessage(recipient,{text:"BOT Despacho 2.0 | PRUEBA TÉCNICA PRIVADA\nEsta es una prueba de conexión. No corresponde a una emergencia ni requiere acción."});
+    fs.writeFileSync(marker,JSON.stringify({state:result?.key?.id?"submitted":"unknown",at:new Date().toISOString()}),{mode:0o600});
+    log("WhatsApp: prueba privada "+(result?.key?.id?"enviada al socket; entrega no verificada":"sin confirmación")+"; no se envió al grupo");
+  }catch(e){log("WhatsApp: prueba privada fallida; sin reintento para evitar duplicados");}
+}
 async function connect(){
   if(closing)return;
   const {state,saveCreds}=await useMultiFileAuthState(profile);
@@ -69,7 +82,8 @@ async function connect(){
         if(!matches(sample.text)||!format(sample).includes("*MM*: RX-5, B-9"))throw Error("formato");
         resources();
         log("WhatsApp y destino verificados; modo setup Baileys");
-        log("Prueba de formato correcta; ningún mensaje enviado.");
+        log("Prueba de formato correcta; ningún mensaje enviado al grupo.");
+        if(!disconnected&&!closing&&socket===sock)await selfTest(sock);
         void (async()=>{await probePublic(dir,log,env);await probeRenderedOnce(dir,log,env);})().catch(()=>log("X: diagnóstico no disponible"));
         if(env.X_AUTHORIZED_WEB_READ==="true"&&env.X_WEB_SIMULATION==="true"){
           void runAuthorizedSimulation({dir,log,env,signal:webAbort.signal}).catch(()=>log("X: simulación detenida por error o restricción; sin envíos"));
