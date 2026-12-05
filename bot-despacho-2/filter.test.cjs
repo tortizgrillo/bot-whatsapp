@@ -43,3 +43,18 @@ test("encabezado singular y plural con carros exactos, sin duplicados",()=>{
   assert.equal(format({text:"10-0 CALLE / ESQUINA RB-5, B-50"}).split("\n")[0],"*Despacho*");
   assert.equal(format({text:"REFUERZO mx – 5 y B-2"}).split("\n")[0],"*MX-5 despachado*");
 });
+
+test("recinto sin esquina: regresión Estadio CAP",()=>{
+  const text="10-3-9 COMPLEJO DEPORTIVO ESTADIO CAP /  RX-5, H-4";
+  assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"COMPLEJO DEPORTIVO ESTADIO CAP",corner:"",units:"RX-5, H-4"});
+  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: Talcahuano","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Talcahuano%2C%20Chile"].join("\n"));
+  assert.equal(parseDispatch(text+" https://t.co/abc").corner,"");
+});
+test("dirección sin barra y ausencia real de ubicación",()=>{
+  const p=parseDispatch("10-0 CALLE COLÓN 1234 B-5, MX-5");
+  assert.deepEqual(p,{key:"10-0",street:"CALLE COLÓN 1234",corner:"",units:"B-5, MX-5"});
+  for(const text of ["10-3-9 / RX-5, H-4","10-3-9 RX-5, H-4","10-3-9 / / RX-5, H-4","10-3-9 CALLE / ESQUINA / TERCERA RX-5"]){
+    assert.equal(parseDispatch(text),null,text);
+    assert.ok(!format({text}).includes("google.com"),text);
+  }
+});
