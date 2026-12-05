@@ -25,7 +25,7 @@ test("envío al grupo simulado: solo publicación nueva filtrada, sin reenvío",
  const ac=new AbortController(),sent=[];
  let calls=0;
  try{
- await runLive({dir,log:()=>{},signal:ac.signal,env,uid,groupId,selectPosts,matches,format,get:async()=>{calls++;if(calls>1){ac.abort();return {data:[]};}return {data};},sendGroup:async(message,p,fresh)=>{assert.ok(fresh());sent.push(p.id);assert.ok(message.startsWith("*Central RX-5 despachado*"));return true;}});
+ await runLive({dir,log:()=>{},signal:ac.signal,env,uid,groupId,selectPosts,matches,format,get:async()=>{calls++;if(calls>1){ac.abort();return {data:[]};}return {data};},sendGroup:async(message,p,fresh)=>{assert.ok(fresh());sent.push(p.id);assert.ok(message.startsWith("*RX-5 despachado*"));return true;}});
  const state=JSON.parse(fs.readFileSync(file));
  assert.deepEqual(sent,["103"]);assert.equal(state.since,"103");assert.equal(state.pending,null);assert.equal(state.submitted,1);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
