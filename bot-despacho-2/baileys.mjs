@@ -54,6 +54,33 @@ async function selfTest(sock){
     log("WhatsApp: prueba privada "+(result?.key?.id?"enviada al socket; entrega no verificada":"sin confirmación")+"; no se envió al grupo");
   }catch(e){log("WhatsApp: prueba privada fallida; sin reintento para evitar duplicados");}
 }
+async function hospitalPrivateTest(sock,stillConnected){
+  if(env.WA_HOSPITAL_TEST_ONCE!=="true")return;
+  const marker=path.join(dir,"wa-hospital-private-test-v1.json");
+  if(fs.existsSync(marker))return;
+  let recipient;
+  try{
+    // Use the same personal account that received the original private tests, not the new group sender.
+    const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));
+    recipient=jidNormalizedUser(previous?.me?.id||"");
+  }catch{log("Hospital prueba privada: cuenta personal anterior no disponible; sin envío");return;}
+  if(!/^\d+@s\.whatsapp\.net$/.test(recipient)||!stillConnected()){log("Hospital prueba privada: destino personal no verificable; sin envío");return;}
+  const sample={text:"10-3-9 HOSPITAL LAS HIGUERAS / RX-5, H-4"};
+  const body=format(sample);
+  if(!body.includes("*Lugar*: HOSPITAL LAS HIGUERAS")||!body.includes("*Esquina:* No informada")||!body.includes("google.com/maps/search/")){log("Hospital prueba privada: formato inválido; sin envío");return;}
+  const message="*PRUEBA PRIVADA — SIMULACIÓN*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body;
+  try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+  catch(e){if(e.code==="EEXIST")return;log("Hospital prueba privada: registro no disponible; sin envío");return;}
+  try{
+    let preview=null;
+    const url=body.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
+    if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{}}
+    if(!stillConnected())throw Error("WhatsApp desconectado");
+    const result=await sock.sendMessage(recipient,{text:message,linkPreview:preview});
+    fs.writeFileSync(marker,JSON.stringify({state:result?.key?.id?"submitted":"unknown",at:new Date().toISOString()}),{mode:0o600});
+    log("Hospital prueba privada: "+(result?.key?.id?"enviada al socket; entrega por confirmar":"envío incierto")+"; miniatura "+(preview?.jpegThumbnail?"sí":"no")+"; ningún envío al grupo");
+  }catch{log("Hospital prueba privada: fallo o envío incierto; no se repite");}
+}
 async function connect(){
   if(closing)return;
   const {state,saveCreds}=await useMultiFileAuthState(profile);
@@ -105,6 +132,7 @@ async function connect(){
             const sent=await sock.sendMessage(dest[0].id,{text:message,linkPreview:preview});
             return Boolean(sent?.key?.id);
           },env}).catch(e=>{if(!signal.aborted)log("BOT LIVE: lector detenido; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta"));});
+          void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
           return;
         }
         await selfTest(sock);
