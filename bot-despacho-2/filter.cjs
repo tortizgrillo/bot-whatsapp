@@ -25,7 +25,7 @@ function format(post){
   const original=cleanText(post?.text);
   const parsed=parseDispatch(original);
   const selected=filteredUnits(parsed?.units||original);
-  const title=selected.length?"*Central "+selected.join(", ")+" "+(selected.length===1?"despachado":"despachados")+"*":"*Central*";
+  const title=selected.length?"*"+selected.join(", ")+" "+(selected.length===1?"despachado":"despachados")+"*":"*Despacho*";
   if(!parsed)return [title,original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
   const {key,street,corner,units}=parsed;
   const comuna="Talcahuano";
