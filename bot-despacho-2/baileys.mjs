@@ -3,6 +3,7 @@ import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
+import {createMonitor} from "./monitor.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format,parseDispatch,filteredUnits}=require("./filter.cjs");
@@ -27,6 +28,16 @@ const webAbort=new AbortController();
 const oauthServer=startOAuth({dir,log,env});
 let apiStarted=false,liveController=null,liveTask=null;
 let socket=null,closing=false,attempt=0,saveQueue=Promise.resolve(),reconnectTimer=null,stableTimer=null;
+let verifiedSocket=null;
+const monitor=createMonitor({dir,log,enabled:live&&env.WA_SUPERVISION==="true",sendPrivate:async text=>{
+  const sock=verifiedSocket;
+  if(!sock||sock!==socket||closing)throw Error("WhatsApp no disponible");
+  const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));
+  const recipient=jidNormalizedUser(previous?.me?.id||"");
+  if(!/^\d+@s\.whatsapp\.net$/.test(recipient))throw Error("Destino privado no verificable");
+  const sent=await sock.sendMessage(recipient,{text});
+  return Boolean(sent?.key?.id);
+}});
 const transient=new Set([DisconnectReason.restartRequired,DisconnectReason.connectionClosed,DisconnectReason.connectionLost,DisconnectReason.timedOut,DisconnectReason.unavailableService].filter(Number.isInteger));
 const reconnectDelays=[2000,5000,15000,30000,60000,120000];
 function resources(){
@@ -36,7 +47,7 @@ function resources(){
   }catch{log("Memoria proceso Node MB: "+Math.round(process.memoryUsage().rss/1048576));}
 }
 async function stop(code){
-  if(closing)return;closing=true;webAbort.abort();liveController?.abort();oauthServer?.close();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
+  if(closing)return;closing=true;monitor.stop();webAbort.abort();liveController?.abort();oauthServer?.close();clearTimeout(reconnectTimer);clearTimeout(stableTimer);clearInterval(timer);
   const deadline=setTimeout(()=>process.exit(code),10000);deadline.unref();
   try{socket?.end(undefined);await saveQueue;}catch{}
   process.exit(code);
@@ -121,9 +132,10 @@ async function connect(){
           if(dest[0].subject!==env.WA_GROUP_NAME||!dest[0].id.endsWith("@g.us"))throw Error("Grupo no autorizado");
           if(liveTask)await liveTask;
           if(disconnected||closing||socket!==sock)return;
+          verifiedSocket=sock;monitor.connected();
           liveController=new AbortController();
           const signal=liveController.signal;
-          liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,sendGroup:async(message,post,fresh)=>{
+          liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
             let preview=null;
             const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
@@ -131,7 +143,7 @@ async function connect(){
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
             const sent=await sock.sendMessage(dest[0].id,{text:message,linkPreview:preview});
             return Boolean(sent?.key?.id);
-          },env}).catch(e=>{if(!signal.aborted)log("BOT LIVE: lector detenido; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta"));});
+          },env}).then(()=>{if(!signal.aborted)monitor.failed("Lectura de X detenida; revisar registros de Railway.");}).catch(e=>{if(!signal.aborted){const reason=Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta";log("BOT LIVE: lector detenido; "+reason);monitor.failed("Lectura de X detenida: "+reason);}});
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
           return;
         }
@@ -143,7 +155,7 @@ if(closing||disconnected||socket!==sock)throw Error("WhatsApp desconectado");
 const sent=await sock.sendMessage(recipient,{text:message,linkPreview:preview});return Boolean(sent?.key?.id);},env}).catch(e=>log("X API: simulación detenida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta")+"; sin envíos"));}
       }
       if(update.connection==="close"){
-        disconnected=true;liveController?.abort();clearTimeout(stableTimer);
+        disconnected=true;verifiedSocket=null;monitor.disconnected();liveController?.abort();clearTimeout(stableTimer);
         const status=update.lastDisconnect?.error?.output?.statusCode;
         log("Conexión cerrada; estado "+(Number.isInteger(status)?status:"desconocido"));
         await saveQueue;
