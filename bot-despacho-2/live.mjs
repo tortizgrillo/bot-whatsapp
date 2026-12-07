@@ -7,7 +7,7 @@ export function eligible(post,activated,now,maxAgeMs){
  const t=Date.parse(post.created_at);
  return Number.isFinite(t)&&t>=activated&&t<=now+5000&&now-t<=maxAgeMs;
 }
-export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId}){
+export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll=()=>{}}){
  if(env.WA_LIVE_SEND!=="true"||typeof sendGroup!=="function"||typeof groupId!=="string"||!groupId.endsWith("@g.us"))throw Error("Destino operativo no autorizado");
  const interval=Number(env.X_POLL_SECONDS||2)*1000;
  const maxAge=Number(env.X_MAX_AGE_SECONDS||120)*1000;
@@ -57,6 +57,7 @@ export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,fo
          s.halt="uncertain-send";save(file,s);log("BOT LIVE: envío incierto ID "+p.id+"; detenido para evitar duplicados");return;
        }
      }
+     onPoll();
      errors=0;ticks++;
      if(ticks%30===0)log("BOT LIVE: activo; lecturas "+s.reads+"/"+readLimit+"; envíos al socket "+s.submitted);
    }catch(e){
