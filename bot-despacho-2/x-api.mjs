@@ -17,7 +17,7 @@ function oauthConfig(env){
 }
 async function exchange(cfg,params,fetcher=fetch){
  const resp=await fetcher(API+"/2/oauth2/token",{method:"POST",redirect:"error",headers:{"Authorization":"Basic "+Buffer.from(cfg.id+":"+cfg.secret).toString("base64"),"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(params),signal:AbortSignal.timeout(20000)});
- if(!resp.ok)throw Error("OAuth HTTP "+resp.status);
+ if(!resp.ok){const e=Error("OAuth HTTP "+resp.status);e.status=resp.status;throw e;}
  const t=await resp.json();
  if(!t.access_token||!t.refresh_token||!Number.isFinite(Number(t.expires_in)))throw Error("Token incompleto");
  return {access:t.access_token,refresh:t.refresh_token,expires:Date.now()+Number(t.expires_in)*1000};
@@ -81,8 +81,20 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,s
  if(!Number.isFinite(seconds)||seconds<2)throw Error("Intervalo inválido");
  async function get(url){
    let t=read(file);
-   if(Date.now()+60000>=t.expires){t=await exchange(cfg,{grant_type:"refresh_token",refresh_token:t.refresh},fetcher);write(file,t);}
-   const r=await fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+   let renewed=false;
+   const refresh=async()=>{
+     if(signal.aborted)throw Error("Lectura interrumpida");
+     try{t=await exchange(cfg,{grant_type:"refresh_token",refresh_token:t.refresh},fetcher);write(file,t);renewed=true;log("X OAuth: renovación de acceso correcta");}
+     catch(e){log("X OAuth: renovación fallida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"error de conexión"));if(e.status===400)e.status=401;throw e;}
+   };
+   const request=()=>fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+   if(Date.now()+120000>=t.expires)await refresh();
+   let r=await request();
+   if(r.status===401&&!renewed&&!signal.aborted){
+     log("X OAuth: HTTP 401; intentando una renovación y una sola repetición");
+     await refresh();
+     r=await request();
+   }
    if(!r.ok){const e=Error("X API HTTP "+r.status);e.status=r.status;e.reset=Number(r.headers.get("x-rate-limit-reset"));throw e;}
    const j=await r.json();if(j.errors?.length)throw Error("Respuesta X parcial");return j;
  }
