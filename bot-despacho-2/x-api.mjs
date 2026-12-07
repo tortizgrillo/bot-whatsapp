@@ -69,7 +69,7 @@ export function selectPosts(rows,userId,since){
  }
  return [...map.values()].sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
 }
-export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,sendGroup,groupId,env=process.env,fetcher=fetch}){
+export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,sendGroup,groupId,onPoll,env=process.env,fetcher=fetch}){
  const live=env.X_API_MODE==="live";
  const historical=env.X_API_MODE==="historical-self-test";
  const probe=env.X_API_MODE==="probe-once";
@@ -174,7 +174,7 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,s
  const me=await get(API+"/2/users/me");
  if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta X distinta de Central_CBT");
  const uid=me.data.id;
- if(live)return runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId});
+ if(live)return runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll});
  let state=read(checkpoint);
  if(state&&state.uid!==uid)throw Error("Identidad X cambió");
  if(state?.since&&!validId(state.since))throw Error("Checkpoint inválido");
