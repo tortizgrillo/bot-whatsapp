@@ -37,3 +37,17 @@ test("envío incierto detiene y conserva ID para no duplicar",async()=>{
  const options={dir,log:()=>{},signal:new AbortController().signal,env:{WA_LIVE_SEND:"true"},uid,groupId,selectPosts,matches,format,get:async()=>({data:[{id:"104",author_id:uid,created_at:new Date(now).toISOString(),text:"10-0 CALLE / ESQUINA B-5"}]}),sendGroup:async()=>{throw Error("incierto");}};
  try{await runLive(options);const s=JSON.parse(fs.readFileSync(file));assert.equal(s.pending,"104");assert.equal(s.halt,"uncertain-send");await runLive({...options,get:async()=>{throw Error("no debe consultar");}});}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("reactivación única del 401 conserva checkpoint y no reenvía históricos",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"live-resume-"));
+ const file=path.join(dir,"x-live-v1.json"),now=Date.now(),uid="10",groupId="123@g.us";
+ fs.writeFileSync(file,JSON.stringify({uid,groupId,activated:now-86400000,since:"104",reads:10,submitted:6,pending:null,halt:"http-401"}));
+ const ac=new AbortController();
+ try{
+ await runLive({dir,log:()=>{},signal:ac.signal,env:{WA_LIVE_SEND:"true",X_RESUME_AUTH_INCIDENT:"2026-12-06"},uid,groupId,selectPosts,matches,format,get:async url=>{assert.ok(url.includes("since_id=104"));ac.abort();return {data:[]};},sendGroup:async()=>{throw Error("No debe enviar");}});
+ const s=JSON.parse(fs.readFileSync(file));assert.equal(s.halt,null);assert.equal(s.since,"104");assert.equal(s.submitted,6);assert.equal(s.reads,10);
+ s.halt="http-401";fs.writeFileSync(file,JSON.stringify(s));
+ await runLive({dir,log:()=>{},signal:new AbortController().signal,env:{WA_LIVE_SEND:"true",X_RESUME_AUTH_INCIDENT:"2026-12-06"},uid,groupId,selectPosts,matches,format,get:async()=>{throw Error("No debe reactivar otra vez");},sendGroup:async()=>{throw Error("No debe enviar");}});
+ assert.equal(JSON.parse(fs.readFileSync(file)).halt,"http-401");
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
