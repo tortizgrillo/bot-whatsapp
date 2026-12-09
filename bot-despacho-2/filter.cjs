@@ -109,6 +109,7 @@ const catalog=Object.freeze({
 const variants=Object.freeze({"10-0-1":["INCENDIO DE CASA HABITACIÓN DE 3 O MENOS NIVELES. (BRISAS DEL SOL)"]});
 function describeKey(key,apoyo){
   const full=(key+(apoyo?" A "+apoyo:"")).toUpperCase().replace(/\s+/gu," ");
+  if(full==="INCENDIO")return catalog["1RA ALARMA DE INCENDIO"];
   return Object.hasOwn(catalog,full)?catalog[full]:null;
 }
 function readHeader(value){
@@ -119,6 +120,10 @@ function readHeader(value){
     if(!Object.hasOwn(catalog,key))return null;
     return [alarm[0],key,alarm[2]];
   }
+  // Central publishes first structural alarm as INCENDIO. Do not classify the
+  // separate INCENDIO FORESTAL form as a structural alarm.
+  const fire=/^(INCENDIO)(?!\s+FORESTAL\b)(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/iu.exec(value);
+  if(fire)return [fire[0],"INCENDIO",fire[2]];
   return /^(\d{1,3}-\d{1,3}(?:-\d{1,3})?)(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/.exec(value);
 }
 function parseDispatch(text){
