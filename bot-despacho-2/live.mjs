@@ -7,7 +7,7 @@ export function eligible(post,activated,now,maxAgeMs){
  const t=Date.parse(post.created_at);
  return Number.isFinite(t)&&t>=activated&&t<=now+5000&&now-t<=maxAgeMs;
 }
-export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll=()=>{}}){
+export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll=()=>{},onGroupSubmitted=()=>{}}){
  if(env.WA_LIVE_SEND!=="true"||typeof sendGroup!=="function"||typeof groupId!=="string"||!groupId.endsWith("@g.us"))throw Error("Destino operativo no autorizado");
  const interval=Number(env.X_POLL_SECONDS||2)*1000;
  const maxAge=Number(env.X_MAX_AGE_SECONDS||120)*1000;
@@ -47,15 +47,18 @@ export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,fo
          s.since=p.id;save(file,s);continue;
        }
        const message=format(p);
+       const fresh=()=>!signal.aborted&&eligible(p,s.activated,Date.now(),maxAge);
        s.pending=p.id;save(file,s);
        try{
-         const sent=await sendGroup(message,p,()=>!signal.aborted&&eligible(p,s.activated,Date.now(),maxAge));
+         const sent=await sendGroup(message,p,fresh);
          if(!sent)throw Error("Envío no confirmado");
          s.submitted++;s.since=p.id;s.pending=null;save(file,s);
          log("BOT LIVE: mensaje enviado al socket; entrega no confirmada; ID "+p.id);
        }catch{
          s.halt="uncertain-send";save(file,s);log("BOT LIVE: envío incierto ID "+p.id+"; detenido para evitar duplicados");return;
        }
+       // Group checkpoint is durable before private alerts; their failures never halt X.
+       try{Promise.resolve(onGroupSubmitted(message,p,fresh)).catch(()=>log("ALARMAS PRIVADAS: fallo aislado; grupo sin cambios"));}catch{log("ALARMAS PRIVADAS: fallo aislado; grupo sin cambios");}
      }
      onPoll();
      errors=0;ticks++;
