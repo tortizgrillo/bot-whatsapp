@@ -157,9 +157,25 @@ test("INCENDIO es alias de primera alarma estructural y conserva etiqueta de X",
    assert.equal(describeKey(p.key),describeKey("1RA ALARMA DE INCENDIO"));
    assert.equal(format({text}).split("\n")[1],"INCENDIO");
  }
- assert.equal(parseDispatch("INCENDIO FORESTAL CALLE / ESQUINA B-5"),null);
+ assert.equal(parseDispatch("INCENDIO FORESTAL CALLE / ESQUINA B-5").key,"INCENDIO FORESTAL");
  assert.equal(parseDispatch("INCENDIO B-5"),null);
  assert.equal(parseDispatch("10-12 A INCENDIO CALLE / ESQUINA - CB TOMÉ MX-5").apoyo,"INCENDIO");
  assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
  assert.equal(matches("INCENDIO CALLE / ESQUINA B-50"),false);
+});
+
+test("INCENDIO FORESTAL es primera alarma forestal y se diferencia de INCENDIO",()=>{
+ const {describeKey}=require("./filter.cjs");
+ for(const prefix of ["INCENDIO FORESTAL ","incendio forestal: ","INCENDIO FORESTAL - ","INCENDIO  FORESTAL "]){
+   const text=prefix+"CALLE / ESQUINA, TOMÉ B-5, B-9";
+   const p=parseDispatch(text);
+   assert.equal(p.key,"INCENDIO FORESTAL");assert.equal(p.street,"CALLE");assert.equal(p.corner,"ESQUINA");assert.equal(p.comuna,"Tomé");
+   assert.equal(describeKey(p.key),describeKey("1RA ALARMA FORESTAL"));
+   assert.equal(format({text}).split("\n")[1],"INCENDIO FORESTAL");
+ }
+ assert.equal(parseDispatch("INCENDIO FORESTAL B-5"),null);
+ assert.equal(parseDispatch("INCENDIO FORESTAL"),null);
+ assert.equal(matches("INCENDIO FORESTAL CALLE / ESQUINA B-50"),false);
+ assert.equal(parseDispatch("INCENDIO CALLE / ESQUINA B-5").key,"INCENDIO");
+ assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
 });
