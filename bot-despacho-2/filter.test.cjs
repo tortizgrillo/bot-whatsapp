@@ -179,3 +179,28 @@ test("INCENDIO FORESTAL es primera alarma forestal y se diferencia de INCENDIO",
  assert.equal(parseDispatch("INCENDIO CALLE / ESQUINA B-5").key,"INCENDIO");
  assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
 });
+
+test("nombres completos de alarmas publicados por Central_CBT",()=>{
+ const {describeKey}=require("./filter.cjs");
+ const pairs=[
+ ["SEGUNDA ALARMA DE INCENDIO","2DA ALARMA DE INCENDIO"],
+ ["TERCERA ALARMA DE INCENDIO","3RA ALARMA DE INCENDIO"],
+ ["CUARTA ALARMA DE INCENDIO","4TA ALARMA DE INCENDIO"],
+ ["SEGUNDA ALARMA DE INCENDIO FORESTAL","2DA ALARMA FORESTAL"],
+ ["TERCERA ALARMA DE INCENDIO FORESTAL","3RA ALARMA FORESTAL"]
+ ];
+ for(const [label,code] of pairs){
+   for(const prefix of [label+" ",label.toLowerCase()+": ",label+" - ",label.replaceAll(" ","  ")+" "]){
+     const text=prefix+"CALLE / ESQUINA, TOMÉ B-5, B-9";
+     const p=parseDispatch(text);
+     assert.equal(p.key,label);assert.equal(p.street,"CALLE");assert.equal(p.corner,"ESQUINA");assert.equal(p.comuna,"Tomé");
+     assert.equal(p.units,"B-5, B-9");assert.equal(describeKey(p.key),describeKey(code));
+     assert.equal(format({text}).split("\n")[1],label);
+     assert.ok(format({text}).includes("query=CALLE%20y%20ESQUINA"));
+   }
+   assert.equal(parseDispatch(label+" B-5"),null);
+   assert.equal(matches(label+" CALLE / ESQUINA B-50"),false);
+ }
+ assert.equal(parseDispatch("CUARTA ALARMA DE INCENDIO FORESTAL CALLE / ESQUINA B-5"),null);
+ assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
+});
