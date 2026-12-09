@@ -34,3 +34,11 @@ export function createPrivateAlerts({dir,env,log,isAlarm,send}){
     }));
   };
 }
+
+// Start both branches independently, without waiting for either delivery.
+// Group success/failure remains authoritative for the existing live checkpoint.
+export function sendParallel({sendGroup,notifyPrivate,log}){
+  const group=Promise.resolve().then(sendGroup);
+  void Promise.resolve().then(notifyPrivate).catch(()=>log("ALARMAS PRIVADAS: fallo aislado; grupo sin cambios"));
+  return group;
+}
