@@ -7,7 +7,7 @@ test("carros exactos y variantes",()=>{
 });
 test("formato solicitado y enlace de ubicación",()=>{
   const m=format({text:"10-0-1 TALCAHUANO / 1 PONIENTE RX-5, B-9"});
-  assert.equal(m,["*RX-5 despachado*","10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(m,["*RX-5 despachado*","*CLAVE* : 10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
 });
 test("ejemplos reales conservan clave y todos los carros",()=>{
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1"),false);
@@ -29,7 +29,7 @@ test("calles numeradas y múltiples carros",()=>{
 test("regresión del despacho real con enlace t.co",()=>{
   const text="10-3-9 TALCAHUANO / 1 PONIENTE RX-5, B-9 https://t.co/60GEGsQefh";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"TALCAHUANO",corner:"1 PONIENTE",units:"RX-5, B-9"});
-  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1 https://t.co/B5"),false);
 });
 test("enlaces múltiples y salto de línea",()=>{
@@ -47,7 +47,7 @@ test("encabezado singular y plural con carros exactos, sin duplicados",()=>{
 test("recinto sin esquina: regresión Estadio CAP",()=>{
   const text="10-3-9 COMPLEJO DEPORTIVO ESTADIO CAP /  RX-5, H-4";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"COMPLEJO DEPORTIVO ESTADIO CAP",corner:"",units:"RX-5, H-4"});
-  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: No informada","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: No informada","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(parseDispatch(text+" https://t.co/abc").corner,"");
 });
 test("dirección sin barra y ausencia real de ubicación",()=>{
@@ -155,7 +155,7 @@ test("INCENDIO es alias de primera alarma estructural y conserva etiqueta de X",
    assert.equal(p.corner,"ESQUINA");
    assert.equal(p.comuna,"Tomé");
    assert.equal(describeKey(p.key),describeKey("1RA ALARMA DE INCENDIO"));
-   assert.equal(format({text}).split("\n")[1],"INCENDIO");
+   assert.equal(format({text}).split("\n")[1],"*CLAVE* : INCENDIO");
  }
  assert.equal(parseDispatch("INCENDIO FORESTAL CALLE / ESQUINA B-5").key,"INCENDIO FORESTAL");
  assert.equal(parseDispatch("INCENDIO B-5"),null);
@@ -171,7 +171,7 @@ test("INCENDIO FORESTAL es primera alarma forestal y se diferencia de INCENDIO",
    const p=parseDispatch(text);
    assert.equal(p.key,"INCENDIO FORESTAL");assert.equal(p.street,"CALLE");assert.equal(p.corner,"ESQUINA");assert.equal(p.comuna,"Tomé");
    assert.equal(describeKey(p.key),describeKey("1RA ALARMA FORESTAL"));
-   assert.equal(format({text}).split("\n")[1],"INCENDIO FORESTAL");
+   assert.equal(format({text}).split("\n")[1],"*CLAVE* : INCENDIO FORESTAL");
  }
  assert.equal(parseDispatch("INCENDIO FORESTAL B-5"),null);
  assert.equal(parseDispatch("INCENDIO FORESTAL"),null);
@@ -195,7 +195,7 @@ test("nombres completos de alarmas publicados por Central_CBT",()=>{
      const p=parseDispatch(text);
      assert.equal(p.key,label);assert.equal(p.street,"CALLE");assert.equal(p.corner,"ESQUINA");assert.equal(p.comuna,"Tomé");
      assert.equal(p.units,"B-5, B-9");assert.equal(describeKey(p.key),describeKey(code));
-     assert.equal(format({text}).split("\n")[1],label);
+     assert.equal(format({text}).split("\n")[1],"*CLAVE* : "+label);
      assert.ok(format({text}).includes("query=CALLE%20y%20ESQUINA"));
    }
    assert.equal(parseDispatch(label+" B-5"),null);
@@ -203,4 +203,12 @@ test("nombres completos de alarmas publicados por Central_CBT",()=>{
  }
  assert.equal(parseDispatch("CUARTA ALARMA DE INCENDIO FORESTAL CALLE / ESQUINA B-5"),null);
  assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
+});
+
+test("etiqueta CLAVE en códigos numéricos, alarmas y apoyos",()=>{
+ for(const [text,key] of [
+ ["10-3-9 HOSPITAL LAS HIGUERAS / RX-5","10-3-9"],
+ ["SEGUNDA ALARMA DE INCENDIO FORESTAL CALLE DE PRUEBA / ESQUINA DE PRUEBA, TALCAHUANO B-5, B-9","SEGUNDA ALARMA DE INCENDIO FORESTAL"],
+ ["10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5","10-12"]
+ ])assert.equal(format({text}).split("\n")[1],"*CLAVE* : "+key);
 });
