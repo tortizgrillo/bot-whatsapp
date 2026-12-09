@@ -1,0 +1,36 @@
+import fs from "node:fs";
+import path from "node:path";
+import {createHash} from "node:crypto";
+const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
+export function createPrivateAlerts({dir,env,log,isAlarm,send}){
+  if(env.WA_ALARM_PRIVATE!=="true")return async()=>{};
+  let recipients;
+  const ledger=path.join(dir,"wa-alarm-private-v1");
+  try{
+    const values=JSON.parse(env.WA_ALARM_RECIPIENTS||"{}");
+    if(!values||Object.keys(values).length!==roles.length||roles.some(role=>typeof values[role]!=="string"||!/^569\d{8}$/.test(values[role]))||new Set(Object.values(values)).size!==roles.length)throw Error("Destinos inválidos");
+    recipients=roles.map(role=>({role,phone:values[role]}));
+    fs.mkdirSync(ledger,{recursive:true,mode:0o700});
+  }catch{log("ALARMAS PRIVADAS: configuración o registro inválido; desactivadas; grupo sin cambios");return async()=>{};}
+  log("ALARMAS PRIVADAS: habilitadas; "+recipients.length+" destinos configurados; solo alarmas filtradas");
+  return async(message,post,fresh,preview=null)=>{
+    if(!/^\d{1,25}$/.test(post?.id||"")||!isAlarm(post.text)||!fresh())return;
+    const alert="*🚨 ALARMA DE INCENDIO 🚨*\n\n"+message;
+    await Promise.allSettled(recipients.map(async({role,phone})=>{
+      if(!fresh())return;
+      const key=createHash("sha256").update(post.id+":"+phone).digest("hex");
+      const marker=path.join(ledger,key+".json");
+      try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",id:post.id,role,at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+      catch(e){if(e.code!=="EEXIST")log("ALARMAS PRIVADAS: registro no disponible; destino "+role+" omitido");return;}
+      let state="unknown";
+      try{
+        if(!fresh()){state="expired";return;}
+        state=await send(phone,alert,fresh,preview)?"submitted":"unknown";
+      }catch{state="unknown";}
+      finally{
+        try{fs.writeFileSync(marker,JSON.stringify({state,id:post.id,role,at:new Date().toISOString()}),{mode:0o600});}catch{}
+        log("ALARMAS PRIVADAS: "+role+"; ID "+post.id+"; "+(state==="submitted"?"enviado al socket; entrega no confirmada":state==="expired"?"omitido por vigencia":"envío incierto; sin reintento"));
+      }
+    }));
+  };
+}
