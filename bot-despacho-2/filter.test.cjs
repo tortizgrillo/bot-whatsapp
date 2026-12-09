@@ -7,7 +7,7 @@ test("carros exactos y variantes",()=>{
 });
 test("formato solicitado y enlace de ubicación",()=>{
   const m=format({text:"10-0-1 TALCAHUANO / 1 PONIENTE RX-5, B-9"});
-  assert.equal(m,["*RX-5 despachado*","10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: Talcahuano","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Talcahuano%2C%20Chile"].join("\n"));
+  assert.equal(m,["*RX-5 despachado*","10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
 });
 test("ejemplos reales conservan clave y todos los carros",()=>{
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1"),false);
@@ -29,7 +29,7 @@ test("calles numeradas y múltiples carros",()=>{
 test("regresión del despacho real con enlace t.co",()=>{
   const text="10-3-9 TALCAHUANO / 1 PONIENTE RX-5, B-9 https://t.co/60GEGsQefh";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"TALCAHUANO",corner:"1 PONIENTE",units:"RX-5, B-9"});
-  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: Talcahuano","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Talcahuano%2C%20Chile"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1 https://t.co/B5"),false);
 });
 test("enlaces múltiples y salto de línea",()=>{
@@ -47,7 +47,7 @@ test("encabezado singular y plural con carros exactos, sin duplicados",()=>{
 test("recinto sin esquina: regresión Estadio CAP",()=>{
   const text="10-3-9 COMPLEJO DEPORTIVO ESTADIO CAP /  RX-5, H-4";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"COMPLEJO DEPORTIVO ESTADIO CAP",corner:"",units:"RX-5, H-4"});
-  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: Talcahuano","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Talcahuano%2C%20Chile"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: No informada","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(parseDispatch(text+" https://t.co/abc").corner,"");
 });
 test("dirección sin barra y ausencia real de ubicación",()=>{
@@ -57,4 +57,36 @@ test("dirección sin barra y ausencia real de ubicación",()=>{
     assert.equal(parseDispatch(text),null,text);
     assert.ok(!format({text}).includes("google.com"),text);
   }
+});
+
+test("comunas explícitas antes y después del material mayor",()=>{
+ const cases=[
+ ["10-4-1 CALLE / ESQUINA, HUALPEN RX-5, B-9","Hualpén"],
+ ["10-4-1 CALLE / ESQUINA RX-5, B-9, HUALPEN","Hualpén"],
+ ["10-4-1 CALLE / ESQUINA / HUALPEN RX-5, B-9","Hualpén"],
+ ["10-4-1 CALLE / ESQUINA (SAN PEDRO DE LA PAZ) B-5","San Pedro de la Paz"],
+ ["10-4-1 RUTA 160 / RX-5, B-9 COMUNA: Coronel","Coronel"],
+ ["10-4-1 CALLE / ESQUINA COMUNA: Santiago MX-5","Santiago"],
+ ["10-4-1 CALLE / ESQUINA, TALCAHUANO RX-5","Talcahuano"]
+ ];
+ for(const [text,comuna] of cases){
+   assert.equal(parseDispatch(text).comuna,comuna);
+   const message=format({text});
+   assert.ok(message.includes("*Comuna*: "+comuna));
+   assert.ok(decodeURIComponent(message).includes(", "+comuna+", Chile"));
+ }
+});
+test("nombres de calles y autopistas no se confunden con comunas",()=>{
+ for(const text of ["10-4-1 TALCAHUANO / 1 PONIENTE RX-5","10-4-1 AV. COLON / CONCEPCION RX-5","10-4-1 AUTOPISTA CONCEPCIÓN-TALCAHUANO / RX-5","10-4-1 CALLE / ESQUINA B-5"]){
+   assert.equal(parseDispatch(text).comuna,undefined);
+   const message=format({text});
+   assert.ok(message.includes("*Comuna*: No informada"));
+   assert.ok(!decodeURIComponent(message).includes(", Talcahuano, Chile"));
+ }
+});
+test("comunas contradictorias conservan texto original sin ubicación inventada",()=>{
+ const text="10-4-1 CALLE / ESQUINA, HUALPEN RX-5, B-9 COMUNA: Coronel";
+ assert.equal(parseDispatch(text),null);
+ assert.ok(format({text}).includes(text));
+ assert.ok(!format({text}).includes("google.com"));
 });
