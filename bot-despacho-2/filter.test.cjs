@@ -114,3 +114,33 @@ test("no interpreta CB desconocido como comuna ni elimina código de apoyo fuera
  const p=parseDispatch("10-4-1 CALLE / ESQUINA - CB DESCONOCIDO RX-5");assert.equal(p.comuna,undefined);
  assert.equal(parseDispatch("10-4-1 A 10-3 CALLE / ESQUINA RX-5").street,"A 10-3 CALLE");
 });
+
+test("catálogo CBT: todas las claves visibles, apoyos y alarmas",()=>{
+ const {catalog,describeKey}=require("./filter.cjs");
+ assert.equal(Object.keys(catalog).length,69);
+ for(const [code,description] of Object.entries(catalog)){
+   const p=parseDispatch(code+" CALLE / ESQUINA, TOMÉ RX-5, B-9");
+   assert.ok(p,code);assert.equal(p.street,"CALLE",code);assert.equal(p.corner,"ESQUINA",code);
+   assert.equal(p.comuna,"Tomé",code);assert.equal(p.units,"RX-5, B-9",code);
+   assert.equal(describeKey(p.key,p.apoyo),description,code);
+   assert.ok(format({text:code+" CALLE / ESQUINA, TOMÉ RX-5, B-9"}).includes("query=CALLE%20y%20ESQUINA"));
+ }
+});
+test("alarma escrita en texto: normaliza variantes sin contaminar dirección",()=>{
+ const p=parseDispatch("2da alarma de incendio forestal: CALLE / ESQUINA, HUALPÉN B-5");
+ assert.equal(p.key,"2DA ALARMA FORESTAL");assert.equal(p.street,"CALLE");
+ assert.equal(p.comuna,"Hualpén");assert.equal(matches("1RA ALARMA DE INCENDIO CALLE / ESQUINA B-50"),false);
+ assert.equal(parseDispatch("1RA ALARMA DE INCENDIO RX-5"),null);
+ assert.ok(format({text:"1RA ALARMA DE INCENDIO RX-5"}).includes("No determinada"));
+});
+test("apoyo textual e incendio forestal no se convierten en calles",()=>{
+ for(const type of ["INCENDIO","INCENDIO FORESTAL"]){
+  const p=parseDispatch("10-12 a "+type+" NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5");
+  assert.equal(p.apoyo,type);assert.equal(p.street,"NOGUEIRA");assert.equal(p.comuna,"Tomé");
+ }
+});
+test("claves no catalogadas se preservan, sin inventar clasificación",()=>{
+ const {describeKey}=require("./filter.cjs");
+ const p=parseDispatch("10-99 CALLE / ESQUINA B-5");assert.equal(p.key,"10-99");
+ assert.equal(describeKey(p.key),null);
+});
