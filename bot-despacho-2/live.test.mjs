@@ -51,3 +51,58 @@ test("reactivación única del 401 conserva checkpoint y no reenvía históricos
  assert.equal(JSON.parse(fs.readFileSync(file)).halt,"http-401");
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("alarmas privadas: cinco destinos, deduplicación, fallo aislado y vigencia",async()=>{
+ const {createPrivateAlerts}=await import("./private-alerts.mjs");
+ const {isAlarmDispatch}=createRequire(import.meta.url)("./filter.cjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"alarm-test-"));
+ const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
+ const fake=roles.map((r,i)=>"5690000000"+i);
+ const env={WA_ALARM_PRIVATE:"true",WA_ALARM_RECIPIENTS:JSON.stringify(Object.fromEntries(roles.map((r,i)=>[r,fake[i]])))};
+ const calls=[],logs=[];
+ const options={dir,env,log:s=>logs.push(s),isAlarm:isAlarmDispatch,send:async(phone,message,fresh,preview)=>{
+  calls.push({phone,message,preview});assert.ok(fresh());if(phone===fake[1])throw Error("simulado");return true;
+ }};
+ try{
+  const p={id:"501",text:"SEGUNDA ALARMA DE INCENDIO FORESTAL CALLE / ESQUINA B-5, B-9"};
+  const notify=createPrivateAlerts(options),preview={title:"simulación"};
+  await notify(format(p),p,()=>true,preview);
+  assert.equal(calls.length,5);assert.ok(calls.every(x=>x.message.includes("ALARMA DE INCENDIO")&&x.preview===preview));
+  await createPrivateAlerts(options)(format(p),p,()=>true);
+  assert.equal(calls.length,5);
+  await notify("normal",{id:"502",text:"10-0-1 CALLE / ESQUINA B-5"},()=>true);
+  await notify("sin filtro",{id:"503",text:"INCENDIO CALLE / ESQUINA B-50"},()=>true);
+  await notify("antiguo",{...p,id:"504"},()=>false);
+  await notify("apoyo",{id:"505",text:"10-12 A INCENDIO CALLE / ESQUINA B-5"},()=>true);
+  assert.equal(calls.length,5);
+  assert.ok(logs.some(x=>x.includes("envío incierto")));
+  assert.ok(logs.every(x=>fake.every(n=>!x.includes(n))));
+  await createPrivateAlerts({...options,env:{WA_ALARM_PRIVATE:"false"}})("apagado",{...p,id:"506"},()=>true);
+  await createPrivateAlerts({...options,env:{WA_ALARM_PRIVATE:"true",WA_ALARM_RECIPIENTS:"{}"}})("inválido",{...p,id:"507"},()=>true);
+  assert.equal(calls.length,5);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test("clasificador privado solo siete alarmas y variantes, con unidades exactas",()=>{
+ const {isAlarmDispatch}=createRequire(import.meta.url)("./filter.cjs");
+ for(const code of ["INCENDIO","INCENDIO FORESTAL","SEGUNDA ALARMA DE INCENDIO","TERCERA ALARMA DE INCENDIO","CUARTA ALARMA DE INCENDIO","SEGUNDA ALARMA DE INCENDIO FORESTAL","TERCERA ALARMA DE INCENDIO FORESTAL","2DA ALARMA FORESTAL"]){
+  assert.equal(isAlarmDispatch(code+" CALLE / ESQUINA RX-5, B-9"),true,code);
+  assert.equal(isAlarmDispatch(code+" CALLE / ESQUINA B-50"),false,code);
+ }
+ assert.equal(isAlarmDispatch("INCENDIO RX-5 / CALLE B-9"),false);
+ assert.equal(isAlarmDispatch("INCENDIO RX-5"),true);
+ assert.equal(isAlarmDispatch("10-12 A INCENDIO CALLE / ESQUINA B-5"),false);
+});
+test("el envío privado solo se inicia después del checkpoint del grupo y no bloquea el lector",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"alarm-live-test-"));
+ const file=path.join(dir,"x-live-v1.json"),now=Date.now(),groupId="123@g.us",uid="10";
+ fs.writeFileSync(file,JSON.stringify({uid,groupId,activated:now-10000,since:null,reads:0,submitted:0,pending:null,halt:null}));
+ const ac=new AbortController(),calls=[];let reads=0;
+ try{
+  await runLive({dir,log:()=>{},signal:ac.signal,env:{WA_LIVE_SEND:"true"},uid,groupId,selectPosts,matches,format,
+   get:async()=>{if(++reads>1){ac.abort();return {data:[]};}return {data:[{id:"601",author_id:uid,created_at:new Date(now).toISOString(),text:"INCENDIO CALLE / ESQUINA B-5"}]};},
+   sendGroup:async()=>{calls.push("group");return true;},
+   onGroupSubmitted:()=>{calls.push("private");const s=JSON.parse(fs.readFileSync(file));assert.equal(s.pending,null);assert.equal(s.since,"601");return Promise.reject(Error("simulado"));}
+  });
+  assert.deepEqual(calls,["group","private"]);assert.equal(JSON.parse(fs.readFileSync(file)).halt,null);assert.ok(reads>1);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
