@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
-import {createPrivateAlerts,sendParallel} from "./private-alerts.mjs";
+import {createPrivateAlerts,sendParallel,testTeniente1Once} from "./private-alerts.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format,parseDispatch,filteredUnits,isAlarmDispatch}=require("./filter.cjs");
@@ -153,6 +153,11 @@ async function connect(){
               return Boolean(sent?.key?.id);
             },notifyPrivate:()=>privateAlerts(message,post,fresh,preview)});
           },env}).then(()=>{if(!signal.aborted)monitor.failed("Lectura de X detenida; revisar registros de Railway.");}).catch(e=>{if(!signal.aborted){const reason=Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta";log("BOT LIVE: lector detenido; "+reason);monitor.failed("Lectura de X detenida: "+reason);}});
+          void testTeniente1Once({dir,env,log,format,connected:()=>!closing&&!disconnected&&socket===sock,send:async(phone,message)=>{
+            if(closing||disconnected||socket!==sock)throw Error("Sin conexión");
+            const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:null});
+            return Boolean(sent?.key?.id);
+          }}).catch(()=>log("PRUEBA TENIENTE1: error aislado; no se repite"));
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
           return;
         }
