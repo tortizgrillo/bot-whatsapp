@@ -92,17 +92,32 @@ test("clasificador privado solo siete alarmas y variantes, con unidades exactas"
  assert.equal(isAlarmDispatch("INCENDIO RX-5"),true);
  assert.equal(isAlarmDispatch("10-12 A INCENDIO CALLE / ESQUINA B-5"),false);
 });
-test("el envío privado solo se inicia después del checkpoint del grupo y no bloquea el lector",async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),"alarm-live-test-"));
- const file=path.join(dir,"x-live-v1.json"),now=Date.now(),groupId="123@g.us",uid="10";
- fs.writeFileSync(file,JSON.stringify({uid,groupId,activated:now-10000,since:null,reads:0,submitted:0,pending:null,halt:null}));
- const ac=new AbortController(),calls=[];let reads=0;
+
+test("grupo y cinco oficiales empiezan en paralelo, sin esperar confirmación del grupo",async()=>{
+ const {createPrivateAlerts,sendParallel}=await import("./private-alerts.mjs");
+ const {isAlarmDispatch}=createRequire(import.meta.url)("./filter.cjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"parallel-alert-test-"));
+ const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
+ const env={WA_ALARM_PRIVATE:"true",WA_ALARM_RECIPIENTS:JSON.stringify(Object.fromEntries(roles.map((r,i)=>[r,"5690000000"+i])))};
+ const calls=[];let releaseGroup,releasePrivate,privateTask;
+ const groupGate=new Promise(resolve=>releaseGroup=resolve),privateGate=new Promise(resolve=>releasePrivate=resolve);
+ const post={id:"601",text:"INCENDIO CALLE / ESQUINA B-5"};
+ const notify=createPrivateAlerts({dir,env,log:()=>{},isAlarm:isAlarmDispatch,send:async()=>{calls.push("private");await privateGate;return true;}});
  try{
-  await runLive({dir,log:()=>{},signal:ac.signal,env:{WA_LIVE_SEND:"true"},uid,groupId,selectPosts,matches,format,
-   get:async()=>{if(++reads>1){ac.abort();return {data:[]};}return {data:[{id:"601",author_id:uid,created_at:new Date(now).toISOString(),text:"INCENDIO CALLE / ESQUINA B-5"}]};},
-   sendGroup:async()=>{calls.push("group");return true;},
-   onGroupSubmitted:()=>{calls.push("private");const s=JSON.parse(fs.readFileSync(file));assert.equal(s.pending,null);assert.equal(s.since,"601");return Promise.reject(Error("simulado"));}
-  });
-  assert.deepEqual(calls,["group","private"]);assert.equal(JSON.parse(fs.readFileSync(file)).halt,null);assert.ok(reads>1);
- }finally{fs.rmSync(dir,{recursive:true,force:true});}
+  const group=sendParallel({log:()=>{},sendGroup:async()=>{calls.push("group");await groupGate;return true;},notifyPrivate:()=>privateTask=notify(format(post),post,()=>true)});
+  await Promise.resolve();
+  assert.deepEqual(calls,["group","private","private","private","private","private"]);
+  releaseGroup();assert.equal(await group,true);
+  releasePrivate();await privateTask;
+  await notify(format(post),post,()=>true);
+  assert.equal(calls.length,6);
+ }finally{releaseGroup();releasePrivate();await privateTask;fs.rmSync(dir,{recursive:true,force:true});}
+});
+test("fallos privados no bloquean grupo y fallo del grupo no impide inicio privado",async()=>{
+ const {sendParallel}=await import("./private-alerts.mjs");
+ const logs=[],calls=[];
+ assert.equal(await sendParallel({log:s=>logs.push(s),sendGroup:async()=>true,notifyPrivate:async()=>{throw Error("simulado");}}),true);
+ await Promise.resolve();assert.ok(logs.some(s=>s.includes("fallo aislado")));
+ await assert.rejects(sendParallel({log:()=>{},sendGroup:async()=>{throw Error("grupo");},notifyPrivate:()=>{calls.push("private");}}),/grupo/);
+ assert.deepEqual(calls,["private"]);
 });
