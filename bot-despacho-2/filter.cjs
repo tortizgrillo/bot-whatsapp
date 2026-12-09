@@ -24,24 +24,47 @@ function extractCommune(value){
   }
   return {text,comuna:null};
 }
+// A named fire brigade is a locality hint, not verified coordinates.
+function extractBrigade(value){
+  const text=value.trim();
+  const match=/(?:^|\s+[-–—]\s*|[,;]\s*|\s+)(?:C\.?\s*B\.?|CUERPO\s+DE\s+BOMBEROS)(?:\s+DE)?\s+([\p{L}][\p{L} .’'-]{0,60})\s*$/iu.exec(text);
+  if(!match)return {text,cuerpo:null};
+  const name=match[1].trim().replace(/\.$/,"");
+  const comuna=lookup.get(norm(name));
+  if(!comuna)return {text,cuerpo:null};
+  return {text:text.slice(0,match.index).trim(),cuerpo:comuna};
+}
 function parseDispatch(text){
   const original=cleanText(text);
   const header=/^(\d{1,3}-\d{1,3}(?:-\d{1,3})?)\s+([\s\S]+)$/.exec(original);
   if(!header)return null;
   let body=header[2].trim();
+  let apoyo=null;
+  const support=header[1]==="10-12"&&/^A\s+(\d{1,3}-\d{1,3}(?:-\d{1,3})?)\s+/iu.exec(body);
+  if(support){apoyo=support[1];body=body.slice(support[0].length);}
   const unit="[A-ZÁÉÍÓÚÑ]{1,8}\\s*[-–—]\\s*\\d{1,4}[A-Z]?(?:-\\d+)?";
   const unitRegex=new RegExp("(?:^|\\s)("+unit+"(?:\\s*(?:[,;]|\\by\\b|&)\\s*"+unit+")*)\\s*[.]?$","iu");
-  let list=unitRegex.exec(body),trailingCommune=null;
-  if(!list){const tail=extractCommune(body);if(tail.comuna){body=tail.text;list=unitRegex.exec(body);trailingCommune=tail.comuna;}}
+  let list=unitRegex.exec(body),trailingCommune=null,trailingBrigade=null;
+  if(!list){
+    const tail=extractCommune(body);
+    const brigade=extractBrigade(tail.text);
+    if(tail.comuna||brigade.cuerpo){body=brigade.text;list=unitRegex.exec(body);trailingCommune=tail.comuna;trailingBrigade=brigade.cuerpo;}
+  }
   if(!list)return null;
-  const before=extractCommune(body.slice(0,list.index).trim());
-  if(before.comuna&&trailingCommune&&norm(before.comuna)!==norm(trailingCommune))return null;
-  const comuna=before.comuna||trailingCommune;
-  const address=before.text;
+  const rawAddress=body.slice(0,list.index).trim();
+  const before=extractCommune(rawAddress);
+  const brigade=extractBrigade(before.text);
+  const extra=extractCommune(brigade.text);
+  const explicit=[before.comuna,extra.comuna,trailingCommune].filter(Boolean);
+  if(new Set(explicit.map(norm)).size>1)return null;
+  if(brigade.cuerpo&&trailingBrigade&&brigade.cuerpo!==trailingBrigade)return null;
+  const cuerpo=brigade.cuerpo||trailingBrigade;
+  const comuna=explicit[0]||cuerpo;
+  const address=extra.text;
   const parts=address.split(/\s*\/\s*/u).map(p=>p.trim());
   if(parts.length>2||!parts[0]||! /\p{L}/u.test(parts[0]))return null;
   const street=parts[0],corner=parts[1]||"";
-  return {key:header[1],street,corner,units:list[1].trim(),...(comuna?{comuna}:{})};
+  return {key:header[1],street,corner,units:list[1].trim(),...(comuna?{comuna}:{}),...(cuerpo?{cuerpo}:{}),...(cuerpo&&!explicit.length?{comunaFuente:"CB"}:{}),...(apoyo?{apoyo}:{})};
 }
 function filteredUnits(text){
   const found=cleanText(text).match(new RegExp(unitPattern.source,"giu"))||[];
@@ -57,6 +80,6 @@ function format(post){
   const comuna=parsed.comuna||"No informada";
   const query=street+(corner?" y "+corner:"")+(parsed.comuna?", "+parsed.comuna:"")+", Chile";
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
-  return [title,key,(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
+  return [title,key,...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
 module.exports={matches,format,parseDispatch,filteredUnits};
