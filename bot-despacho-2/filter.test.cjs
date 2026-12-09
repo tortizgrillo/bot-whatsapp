@@ -90,3 +90,27 @@ test("comunas contradictorias conservan texto original sin ubicación inventada"
  assert.ok(format({text}).includes(text));
  assert.ok(!format({text}).includes("google.com"));
 });
+
+test("regresión real apoyo a Tomé, separa código y CB del enlace",()=>{
+ const text="10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5";
+ assert.deepEqual(parseDispatch(text),{key:"10-12",street:"NOGUEIRA",corner:"IGNACIO SERRANO",units:"MX-5",comuna:"Tomé",cuerpo:"Tomé",comunaFuente:"CB",apoyo:"10-3"});
+ const msg=format({text});
+ assert.ok(msg.includes("*Apoyo*: A 10-3"));
+ assert.ok(msg.includes("*Comuna*: Tomé"));
+ assert.ok(msg.includes("*CB*: Tomé"));
+ assert.ok(msg.includes("https://www.google.com/maps/search/?api=1&query=NOGUEIRA%20y%20IGNACIO%20SERRANO%2C%20Tom%C3%A9%2C%20Chile"));
+ assert.ok(msg.includes("Comuna referencial"));
+});
+test("CB con variantes, sin modificar calles ni unidades",()=>{
+ for(const text of ["10-12 A 10-3 CALLE / ESQUINA - C.B. CONCEPCION MX-5","10-12 A 10-3 CALLE / ESQUINA MX-5 - CB CONCEPCION","10-12 A 10-3 CALLE / ESQUINA - CUERPO DE BOMBEROS DE CONCEPCION MX-5"]){
+  const p=parseDispatch(text);assert.equal(p.comuna,"Concepción");assert.equal(p.corner,"ESQUINA");assert.equal(p.units,"MX-5");assert.equal(p.comunaFuente,"CB");
+ }
+});
+test("comuna expresamente indicada prevalece sobre CB",()=>{
+ const p=parseDispatch("10-12 A 10-3 CALLE / ESQUINA - CB TOMÉ MX-5 COMUNA: Penco");
+ assert.equal(p.comuna,"Penco");assert.equal(p.cuerpo,"Tomé");assert.equal(p.comunaFuente,undefined);
+});
+test("no interpreta CB desconocido como comuna ni elimina código de apoyo fuera de 10-12",()=>{
+ const p=parseDispatch("10-4-1 CALLE / ESQUINA - CB DESCONOCIDO RX-5");assert.equal(p.comuna,undefined);
+ assert.equal(parseDispatch("10-4-1 A 10-3 CALLE / ESQUINA RX-5").street,"A 10-3 CALLE");
+});
