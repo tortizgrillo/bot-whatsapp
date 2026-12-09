@@ -4,9 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
+import {createPrivateAlerts} from "./private-alerts.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
-const {matches,format,parseDispatch,filteredUnits}=require("./filter.cjs");
+const {matches,format,parseDispatch,filteredUnits,isAlarmDispatch}=require("./filter.cjs");
 const dispatchMatches=text=>{const parsed=parseDispatch(text);return parsed?filteredUnits(parsed.units).length>0:matches(text);};
 process.umask(0o077);
 const env=process.env;
@@ -135,6 +136,12 @@ async function connect(){
           verifiedSocket=sock;monitor.connected();
           liveController=new AbortController();
           const signal=liveController.signal;
+          let lastPreview=null;
+          const privateAlerts=createPrivateAlerts({dir,env,log,isAlarm:isAlarmDispatch,send:async(phone,message,fresh,preview)=>{
+            if(closing||disconnected||socket!==sock||!fresh())throw Error("Alerta privada no vigente");
+            const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:preview});
+            return Boolean(sent?.key?.id);
+          }});
           liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
             let preview=null;
@@ -142,7 +149,12 @@ async function connect(){
             if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
             const sent=await sock.sendMessage(dest[0].id,{text:message,linkPreview:preview});
+            if(sent?.key?.id)lastPreview={id:post.id,preview};
             return Boolean(sent?.key?.id);
+          },onGroupSubmitted:(message,post,fresh)=>{
+            const preview=lastPreview?.id===post.id?lastPreview.preview:null;
+            lastPreview=null;
+            return privateAlerts(message,post,fresh,preview);
           },env}).then(()=>{if(!signal.aborted)monitor.failed("Lectura de X detenida; revisar registros de Railway.");}).catch(e=>{if(!signal.aborted){const reason=Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta";log("BOT LIVE: lector detenido; "+reason);monitor.failed("Lectura de X detenida: "+reason);}});
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
           return;
