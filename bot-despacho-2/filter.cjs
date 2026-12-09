@@ -34,14 +34,101 @@ function extractBrigade(value){
   if(!comuna)return {text,cuerpo:null};
   return {text:text.slice(0,match.index).trim(),cuerpo:comuna};
 }
+
+const catalog=Object.freeze({
+  "0-11": "CUBRIR SECTOR",
+  "10-0-1": "INCENDIO DE CASA HABITACIÓN DE 3 O MENOS NIVELES.",
+  "10-0-2": "INCENDIO DE EDIFICIO (4 O MÁS NIVELES)",
+  "10-0-3": "INCENDIO EN LUGAR DE GRAN AFLUENCIA DE PÚBLICO (MALL, CINES, SUPERMERCADOS, COLEGIOS, UNIVERSIDADES, ETC)",
+  "10-0-4": "INCENDIO EN SECTOR DE ALTO RIESGO (TOMAS, POBLACIONES)",
+  "10-0-5": "INCENDIO EN INDUSTRIA",
+  "10-10": "REBROTE DE INCENDIO",
+  "10-11": "EMERGENCIA AEROPORTUARIA (AVISADA POR AEROPUERTO)",
+  "10-1-1": "INCENDIO EN VEHÍCULO MENOR",
+  "10-1-2": "INCENDIO EN VEHÍCULO MAYOR",
+  "10-1-3": "INCENDIO EN VEHÍCULO ELÉCTRICO",
+  "10-13": "ATENTADO TERRORISTA",
+  "10-14": "CAÍDA DE AERONAVE EN SECTOR URBANO",
+  "10-15": "SIMULACRO",
+  "10-16": "DERRUMBE O ALUVIÓN",
+  "10-17-1": "INUNDACIÓN",
+  "10-17-2": "VOLADURA DE TECHUMBRE",
+  "10-18-1": "EMERGENCIA MARÍTIMA (INCENDIO EN EMBARCACIÓN)",
+  "10-18-2": "EMERGENCIA MARÍTIMA (EMERGENCIA QUE, NO SIENDO INCENDIO, AFECTA UNA EMBARCACIÓN TAL COMO INUNDACIÓN, DERRAME, ETC)",
+  "10-2-1": "INCENDIO DE PASTIZAL EN SECTOR URBANO",
+  "10-2-2": "INCENDIO FORESTAL DE INTERFAZ",
+  "10-2-3": "INCENDIO FORESTAL (SECTOR DE ALTO RIESGO, BOSQUE NATIVO O PLANTACIÓN)",
+  "10-3-1": "PERSONAS ENCERRADAS EN ASCENSOR O CASA HABITACIÓN",
+  "10-3-2": "RESCATE EN DESNIVEL (LADERA DE CERRO, ACANTILADOS, ROQUERÍOS, ETC)",
+  "10-3-3": "RESCATE EN RÍOS O CURSOS DE AGUA",
+  "10-3-4": "ATROPELLO Y/O CAÍDAS",
+  "10-3-5": "RESCATE EN ALTURA (RIESGO DE CAÍDA SOBRE 3 PISOS O INTENTO DE SUICIDIO)",
+  "10-3-6": "RESCATE EN ESPACIOS CONFINADOS (TUBERÍAS, SHAFT, DUCTOS Y/O ZANJAS)",
+  "10-3-7": "RESCATE EN ESTRUCTURAS COLAPSADAS (LOZAS, EDIFICACIONES, CONSTRUCCIONES Y/O TIERRA)",
+  "10-3-8": "PERSONA ENCERRADA EN CASA (INCONSCIENTE)",
+  "10-3-9": "PERSONA EN PCR O SIMILAR",
+  "10-3-10": "LLAMADO A OTROS RESCATES NO CLASIFICADOS O APOYO A SAMU EN MOVIMIENTO DE PACIENTE",
+  "10-4-1": "ACCIDENTE VEHÍCULAR MENOR (MÁXIMO 4 PERSONAS LESIONADAS)",
+  "10-4-2": "ACCIDENTE VEHÍCULAR MAYOR (CHOQUE, COLISIÓN O VOLCAMIENTO DE VEHÍCULOS MENORES CON 5 O MÁS PERSONAS LESIONADAS, 2 ATRAPADOS O FURGÓN ESCOLAR, MICROBUS)",
+  "10-4-3": "ACCIDENTE VEHICULAR MAYOR (CHOQUE, COLISIÓN O VOLCAMIENTO DE 2 O MÁS MICROBUSES, CAMIÓN. CHOQUE O COLISIÓN DE VEHÍCULO DE CUALQUIER TIPO FERROCARRIL)",
+  "10-5-1": "DERRAME DE HIDROCARBUROS",
+  "10-5-2": "FUGA DE GAS O DERRAME DE SUSTANCIA DESCONOCIDA O CONOCIDA",
+  "10-5-3": "ACCIDENTE VEHICULAR HAZMAT (CHOQUE, COLISIÓN O VOLCAMIENTO DE VEHÍCULO QUE TRANSPORTA ALGÚN MATERIAL PELIGROSO)",
+  "10-6-1": "FUGA DE GAS INFLAMABLE (INTERIOR CASA HABITACIÓN O EDIFICIO)",
+  "10-6-2": "FUGA DE GAS INFLAMABLE EN VÍA PÚBLICA (LÍNEAS DE DISTRIBUCIÓN)",
+  "10-6-3": "FUGA DE GAS INFLAMABLE EN LUGAR DE GRAN AFLUENCIA DE PÚBLICO (CINES, MALL, HOSPITALES, COLEGIOS, ETC)",
+  "10-7": "EMERGENCIA ELÉCTRICA",
+  "10-8": "EMERGENCIAS MENORES NO CLASIFICADAS",
+  "10-9": "OTROS SERVICIOS",
+  "1RA ALARMA DE INCENDIO": "ALARMA DE INCENDIO ESTRUCTURAL",
+  "1RA ALARMA FORESTAL": "PRIMERA ALARMA DE INCENDIO FORESTAL",
+  "2DA ALARMA DE INCENDIO": "SEGUNDA ALARMA DE INCENDIO ESTRUCTURAL",
+  "2DA ALARMA FORESTAL": "SEGUNDA ALARMA DE INCENDIO FORESTAL",
+  "3RA ALARMA DE INCENDIO": "TERCERA ALARMA DE INCENDIO ESTRUCTURAL",
+  "3RA ALARMA FORESTAL": "TERCERA ALARMA DE INCENDIO FORESTAL",
+  "4TA ALARMA DE INCENDIO": "CUARTA ALARMA DE INCENDIO ESTRUCTURAL",
+  "10-12 A 0-11": "APOYO A OTRO CUERPO",
+  "10-12 A 10-0": "APOYO A OTRO CUERPO",
+  "10-12 A 10-0-0": "APOYO A OTRO CUERPO (MÉCANICA)",
+  "10-12 A 10-1": "APOYO A OTRO CUERPO",
+  "10-12 A 10-11": "APOYO A OTRO CUERPO",
+  "10-12 A 10-13": "APOYO A OTRO CUERPO",
+  "10-12 A 10-17": "APOYO A OTRO CUERPO",
+  "10-12 A 10-18": "APOYO A OTRO CUERPO",
+  "10-12 A 10-2": "APOYO A OTRO CUERPO",
+  "10-12 A 10-3": "APOYO A OTRO CUERPO",
+  "10-12 A 10-4": "APOYO A OTRO CUERPO",
+  "10-12 A 10-5": "APOYO A OTRO CUERPO",
+  "10-12 A 10-6": "APOYO A OTRO CUERPO",
+  "10-12 A 10-7": "APOYO A OTRO CUERPO",
+  "10-12 A 10-8": "APOYO A OTRO CUERPO",
+  "10-12 A 10-9": "APOYO A OTRO CUERPO",
+  "10-12 A INCENDIO": "APOYO A OTRO CUERPO",
+  "10-12 A INCENDIO FORESTAL": "APOYO A OTRO CUERPO"
+});
+const variants=Object.freeze({"10-0-1":["INCENDIO DE CASA HABITACIÓN DE 3 O MENOS NIVELES. (BRISAS DEL SOL)"]});
+function describeKey(key,apoyo){
+  const full=(key+(apoyo?" A "+apoyo:"")).toUpperCase().replace(/\s+/gu," ");
+  return Object.hasOwn(catalog,full)?catalog[full]:null;
+}
+function readHeader(value){
+  // Only interpret a complete header; unknown numeric keys remain forward-compatible.
+  const alarm=/^((?:1RA|2DA|3RA)\s+ALARMA\s+(?:DE\s+INCENDIO\s+FORESTAL|FORESTAL|DE\s+INCENDIO)|4TA\s+ALARMA\s+DE\s+INCENDIO)(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/iu.exec(value);
+  if(alarm){
+    const key=alarm[1].toUpperCase().replace(/\s+/gu," ").replace("ALARMA DE INCENDIO FORESTAL","ALARMA FORESTAL");
+    if(!Object.hasOwn(catalog,key))return null;
+    return [alarm[0],key,alarm[2]];
+  }
+  return /^(\d{1,3}-\d{1,3}(?:-\d{1,3})?)(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/.exec(value);
+}
 function parseDispatch(text){
   const original=cleanText(text);
-  const header=/^(\d{1,3}-\d{1,3}(?:-\d{1,3})?)\s+([\s\S]+)$/.exec(original);
+  const header=readHeader(original);
   if(!header)return null;
   let body=header[2].trim();
   let apoyo=null;
-  const support=header[1]==="10-12"&&/^A\s+(\d{1,3}-\d{1,3}(?:-\d{1,3})?)\s+/iu.exec(body);
-  if(support){apoyo=support[1];body=body.slice(support[0].length);}
+  const support=header[1]==="10-12"&&/^A\s+(INCENDIO\s+FORESTAL|INCENDIO|\d{1,3}-\d{1,3}(?:-\d{1,3})?)(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)/iu.exec(body);
+  if(support){apoyo=support[1].toUpperCase().replace(/\s+/gu," ");body=body.slice(support[0].length);}
   const unit="[A-ZÁÉÍÓÚÑ]{1,8}\\s*[-–—]\\s*\\d{1,4}[A-Z]?(?:-\\d+)?";
   const unitRegex=new RegExp("(?:^|\\s)("+unit+"(?:\\s*(?:[,;]|\\by\\b|&)\\s*"+unit+")*)\\s*[.]?$","iu");
   let list=unitRegex.exec(body),trailingCommune=null,trailingBrigade=null;
@@ -82,4 +169,4 @@ function format(post){
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
   return [title,key,...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
-module.exports={matches,format,parseDispatch,filteredUnits};
+module.exports={matches,format,parseDispatch,filteredUnits,describeKey,catalog,variants};
