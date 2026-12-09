@@ -144,3 +144,22 @@ test("claves no catalogadas se preservan, sin inventar clasificación",()=>{
  const p=parseDispatch("10-99 CALLE / ESQUINA B-5");assert.equal(p.key,"10-99");
  assert.equal(describeKey(p.key),null);
 });
+
+test("INCENDIO es alias de primera alarma estructural y conserva etiqueta de X",()=>{
+ const {describeKey}=require("./filter.cjs");
+ for(const prefix of ["INCENDIO ","incendio: ","INCENDIO - "]){
+   const text=prefix+"CALLE / ESQUINA, TOMÉ B-5, B-9";
+   const p=parseDispatch(text);
+   assert.equal(p.key,"INCENDIO");
+   assert.equal(p.street,"CALLE");
+   assert.equal(p.corner,"ESQUINA");
+   assert.equal(p.comuna,"Tomé");
+   assert.equal(describeKey(p.key),describeKey("1RA ALARMA DE INCENDIO"));
+   assert.equal(format({text}).split("\n")[1],"INCENDIO");
+ }
+ assert.equal(parseDispatch("INCENDIO FORESTAL CALLE / ESQUINA B-5"),null);
+ assert.equal(parseDispatch("INCENDIO B-5"),null);
+ assert.equal(parseDispatch("10-12 A INCENDIO CALLE / ESQUINA - CB TOMÉ MX-5").apoyo,"INCENDIO");
+ assert.equal(parseDispatch("10-12 A INCENDIO FORESTAL CALLE / ESQUINA MX-5").apoyo,"INCENDIO FORESTAL");
+ assert.equal(matches("INCENDIO CALLE / ESQUINA B-50"),false);
+});
