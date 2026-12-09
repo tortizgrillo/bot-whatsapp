@@ -42,3 +42,26 @@ export function sendParallel({sendGroup,notifyPrivate,log}){
   void Promise.resolve().then(notifyPrivate).catch(()=>log("ALARMAS PRIVADAS: fallo aislado; grupo sin cambios"));
   return group;
 }
+
+// Explicit, one-time commissioning message. Never enters the X or group pipeline.
+export async function testTeniente1Once({dir,env,log,format,connected,send}){
+  if(env.WA_ALARM_TEST_ONCE!=="2026-12-09-teniente1-01"||!connected())return;
+  const marker=path.join(dir,"wa-alarm-test-teniente1-20261209-01.json");
+  let phone;
+  try{
+    const values=JSON.parse(env.WA_ALARM_RECIPIENTS||"{}");
+    if(!values||Object.keys(values).length!==roles.length||roles.some(role=>typeof values[role]!=="string"||!/^569\d{8}$/.test(values[role]))||new Set(Object.values(values)).size!==roles.length)throw Error("Destinos inválidos");
+    phone=values.teniente1;
+  }catch{log("PRUEBA TENIENTE1: configuración inválida; ningún envío");return;}
+  const body=format({text:"INCENDIO CALLE DE PRUEBA / ESQUINA DE PRUEBA, TALCAHUANO B-5, B-9"}).split("\n").filter(line=>!line.startsWith("*Ubicación*")).join("\n");
+  const message="*PRUEBA PRIVADA — SIMULACIÓN*\n_No corresponde a una emergencia real. No requiere acción._\n\n*🚨 ALARMA DE INCENDIO — PRUEBA 🚨*\n\n"+body+"\n*Ubicación*: No aplica (dirección ficticia).\n\n_FIN DE LA PRUEBA_";
+  try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+  catch(e){if(e.code==="EEXIST")log("PRUEBA TENIENTE1: ya registrada; no se repite");else log("PRUEBA TENIENTE1: registro no disponible; sin envío");return;}
+  let state="unknown";
+  try{if(!connected()){state="disconnected";return;}state=await send(phone,message)?"submitted":"unknown";}
+  catch{state="unknown";}
+  finally{
+    try{fs.writeFileSync(marker,JSON.stringify({state,at:new Date().toISOString()}),{mode:0o600});}catch{}
+    log("PRUEBA TENIENTE1: "+(state==="submitted"?"enviada al socket; entrega no confirmada":state==="disconnected"?"sin conexión; omitida":"envío incierto; no se repite")+"; únicamente teniente1; sin envío de prueba al grupo ni otros oficiales");
+  }
+}
