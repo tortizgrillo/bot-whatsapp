@@ -190,4 +190,17 @@ function format(post){
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
   return [title,"*CLAVE* : "+key,...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
-module.exports={matches,format,parseDispatch,filteredUnits,describeKey,catalog,variants};
+// Strictly recognize alarm headers and the monitored units in the dispatched list.
+function isAlarmDispatch(text){
+  const original=cleanText(text),header=readHeader(original);
+  if(!header)return false;
+  const key=header[1];
+  if(!Object.hasOwn(xAlarmAliases,key)&&!(Object.hasOwn(catalog,key)&&/^(?:1RA|2DA|3RA|4TA) ALARMA /.test(key)))return false;
+  const parsed=parseDispatch(original);
+  if(parsed)return filteredUnits(parsed.units).length>0;
+  // Preserve alarms with no parseable address, but only if the final unit list is explicit.
+  const unit="[A-ZÁÉÍÓÚÑ]{1,8}\\s*[-–—]\\s*\\d{1,4}[A-Z]?(?:-\\d+)?";
+  const tail=new RegExp("(?:^|\\s)("+unit+"(?:\\s*(?:[,;]|\\by\\b|&)\\s*"+unit+")*)\\s*[.]?$","iu").exec(header[2].trim());
+  return Boolean(tail&&filteredUnits(tail[1]).length);
+}
+module.exports={matches,format,parseDispatch,filteredUnits,describeKey,catalog,variants,isAlarmDispatch};
