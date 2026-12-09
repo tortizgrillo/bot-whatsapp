@@ -121,3 +121,24 @@ test("fallos privados no bloquean grupo y fallo del grupo no impide inicio priva
  await assert.rejects(sendParallel({log:()=>{},sendGroup:async()=>{throw Error("grupo");},notifyPrivate:()=>{calls.push("private");}}),/grupo/);
  assert.deepEqual(calls,["private"]);
 });
+
+test("prueba de puesta en servicio solo teniente1, simulación explícita y única",async()=>{
+ const {testTeniente1Once}=await import("./private-alerts.mjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"teniente-test-"));
+ const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
+ const values=Object.fromEntries(roles.map((r,i)=>[r,"5690000000"+i]));
+ const calls=[],logs=[];
+ const options={dir,env:{WA_ALARM_TEST_ONCE:"2026-12-09-teniente1-01",WA_ALARM_RECIPIENTS:JSON.stringify(values)},log:x=>logs.push(x),format,connected:()=>true,send:async(phone,message)=>{calls.push({phone,message});return true;}};
+ try{
+  await testTeniente1Once({...options,env:{...options.env,WA_ALARM_TEST_ONCE:"false"}});
+  await testTeniente1Once({...options,connected:()=>false});
+  assert.equal(calls.length,0);
+  await Promise.all([testTeniente1Once(options),testTeniente1Once(options)]);
+  await testTeniente1Once(options);
+  assert.equal(calls.length,1);assert.equal(calls[0].phone,values.teniente1);
+  assert.ok(calls[0].message.startsWith("*PRUEBA PRIVADA — SIMULACIÓN*"));
+  assert.ok(calls[0].message.includes("No requiere acción"));
+  assert.ok(!calls[0].message.includes("https://"));
+  assert.ok(logs.some(x=>x.includes("enviada al socket")));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
