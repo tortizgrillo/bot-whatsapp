@@ -107,10 +107,18 @@ const catalog=Object.freeze({
   "10-12 A INCENDIO FORESTAL": "APOYO A OTRO CUERPO"
 });
 const variants=Object.freeze({"10-0-1":["INCENDIO DE CASA HABITACIÓN DE 3 O MENOS NIVELES. (BRISAS DEL SOL)"]});
+const xAlarmAliases=Object.freeze({
+  "INCENDIO": "1RA ALARMA DE INCENDIO",
+  "INCENDIO FORESTAL": "1RA ALARMA FORESTAL",
+  "SEGUNDA ALARMA DE INCENDIO": "2DA ALARMA DE INCENDIO",
+  "TERCERA ALARMA DE INCENDIO": "3RA ALARMA DE INCENDIO",
+  "CUARTA ALARMA DE INCENDIO": "4TA ALARMA DE INCENDIO",
+  "SEGUNDA ALARMA DE INCENDIO FORESTAL": "2DA ALARMA FORESTAL",
+  "TERCERA ALARMA DE INCENDIO FORESTAL": "3RA ALARMA FORESTAL"
+});
 function describeKey(key,apoyo){
   const full=(key+(apoyo?" A "+apoyo:"")).toUpperCase().replace(/\s+/gu," ");
-  if(full==="INCENDIO")return catalog["1RA ALARMA DE INCENDIO"];
-  if(full==="INCENDIO FORESTAL")return catalog["1RA ALARMA FORESTAL"];
+  if(Object.hasOwn(xAlarmAliases,full))return catalog[xAlarmAliases[full]];
   return Object.hasOwn(catalog,full)?catalog[full]:null;
 }
 function readHeader(value){
@@ -120,6 +128,14 @@ function readHeader(value){
     const key=alarm[1].toUpperCase().replace(/\s+/gu," ").replace("ALARMA DE INCENDIO FORESTAL","ALARMA FORESTAL");
     if(!Object.hasOwn(catalog,key))return null;
     return [alarm[0],key,alarm[2]];
+  }
+  // Official X word forms, ordered longest-first. Exclude unsupported
+  // forestal variants from the shorter structural prefix.
+  const written=/^((?:SEGUNDA|TERCERA)\s+ALARMA\s+DE\s+INCENDIO\s+FORESTAL|(?:SEGUNDA|TERCERA|CUARTA)\s+ALARMA\s+DE\s+INCENDIO(?!\s+FORESTAL\b))(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/iu.exec(value);
+  if(written){
+    const key=written[1].toUpperCase().replace(/\s+/gu," ");
+    if(!Object.hasOwn(xAlarmAliases,key))return null;
+    return [written[0],key,written[2]];
   }
   // Match the longer alias first; never treat FORESTAL as an address prefix.
   const fire=/^(INCENDIO\s+FORESTAL|INCENDIO(?!\s+FORESTAL\b))(?:\s*[:;]\s*|\s+[-–—]\s+|\s+)([\s\S]+)$/iu.exec(value);
