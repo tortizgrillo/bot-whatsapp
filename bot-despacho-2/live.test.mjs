@@ -142,3 +142,21 @@ test("prueba de puesta en servicio solo teniente1, simulación explícita y úni
   assert.ok(logs.some(x=>x.includes("enviada al socket")));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("dos pruebas de descripción solo al usuario y sin duplicados",async()=>{
+ const {testOwnerDescriptionsOnce}=await import("./private-alerts.mjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"owner-desc-test-"));
+ const calls=[],logs=[],recipient="56900000000@s.whatsapp.net";
+ const options={dir,env:{WA_OWNER_DESCRIPTION_TEST:"2026-12-10-01"},log:x=>logs.push(x),format,recipient,connected:()=>true,send:async(jid,message)=>{calls.push({jid,message});return true;}};
+ try{
+  await testOwnerDescriptionsOnce({...options,env:{}});
+  await testOwnerDescriptionsOnce({...options,recipient:"123@g.us"});
+  assert.equal(calls.length,0);
+  await testOwnerDescriptionsOnce(options);
+  await testOwnerDescriptionsOnce(options);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(x=>x.jid===recipient&&x.message.startsWith("*PRUEBA PRIVADA — SIMULACIÓN*")&&x.message.includes("No requiere acción")&&!x.message.includes("https://")));
+  assert.ok(calls[0].message.includes("*CLAVE* : 10-4-3\n*Descripción*: ACCIDENTE VEHICULAR MAYOR"));
+  assert.ok(calls[1].message.includes("*CLAVE* : 10-0-4\n*Descripción*: INCENDIO EN SECTOR DE ALTO RIESGO"));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
