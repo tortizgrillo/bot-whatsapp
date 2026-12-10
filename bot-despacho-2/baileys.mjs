@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
-import {createPrivateAlerts,sendParallel,testTeniente1Once} from "./private-alerts.mjs";
+import {createPrivateAlerts,sendParallel,testTeniente1Once,testOwnerDescriptionsOnce} from "./private-alerts.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
 const {matches,format,parseDispatch,filteredUnits,isAlarmDispatch}=require("./filter.cjs");
@@ -158,6 +158,15 @@ async function connect(){
             const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:null});
             return Boolean(sent?.key?.id);
           }}).catch(()=>log("PRUEBA TENIENTE1: error aislado; no se repite"));
+          if(env.WA_OWNER_DESCRIPTION_TEST==="2026-12-10-01"){
+            let recipient="";
+            try{const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));recipient=jidNormalizedUser(previous?.me?.id||"");}catch{}
+            void testOwnerDescriptionsOnce({dir,env,log,format,recipient,connected:()=>!closing&&!disconnected&&socket===sock,send:async(jid,message)=>{
+              if(closing||disconnected||socket!==sock)throw Error("Sin conexión");
+              const sent=await sock.sendMessage(jid,{text:message,linkPreview:null});
+              return Boolean(sent?.key?.id);
+            }}).catch(()=>log("PRUEBA DESCRIPCIONES: error aislado"));
+          }
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
           return;
         }
