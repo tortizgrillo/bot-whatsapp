@@ -7,7 +7,7 @@ test("carros exactos y variantes",()=>{
 });
 test("formato solicitado y enlace de ubicación",()=>{
   const m=format({text:"10-0-1 TALCAHUANO / 1 PONIENTE RX-5, B-9"});
-  assert.equal(m,["*RX-5 despachado*","*CLAVE* : 10-0-1","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(m,["*RX-5 despachado*","*CLAVE* : 10-0-1","*Descripción*: INCENDIO DE CASA HABITACIÓN DE 3 O MENOS NIVELES.","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
 });
 test("ejemplos reales conservan clave y todos los carros",()=>{
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1"),false);
@@ -29,7 +29,7 @@ test("calles numeradas y múltiples carros",()=>{
 test("regresión del despacho real con enlace t.co",()=>{
   const text="10-3-9 TALCAHUANO / 1 PONIENTE RX-5, B-9 https://t.co/60GEGsQefh";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"TALCAHUANO",corner:"1 PONIENTE",units:"RX-5, B-9"});
-  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Descripción*: PERSONA EN PCR O SIMILAR","*Calle*: TALCAHUANO","*Esquina:* 1 PONIENTE","*Comuna*: No informada","*MM*: RX-5, B-9","*Ubicación*: https://www.google.com/maps/search/?api=1&query=TALCAHUANO%20y%201%20PONIENTE%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(matches("10-4-1 COLÓN / BAQUEDANO RB-3, RH-1 https://t.co/B5"),false);
 });
 test("enlaces múltiples y salto de línea",()=>{
@@ -47,7 +47,7 @@ test("encabezado singular y plural con carros exactos, sin duplicados",()=>{
 test("recinto sin esquina: regresión Estadio CAP",()=>{
   const text="10-3-9 COMPLEJO DEPORTIVO ESTADIO CAP /  RX-5, H-4";
   assert.deepEqual(parseDispatch(text),{key:"10-3-9",street:"COMPLEJO DEPORTIVO ESTADIO CAP",corner:"",units:"RX-5, H-4"});
-  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: No informada","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+  assert.equal(format({text}),["*RX-5 despachado*","*CLAVE* : 10-3-9","*Descripción*: PERSONA EN PCR O SIMILAR","*Lugar*: COMPLEJO DEPORTIVO ESTADIO CAP","*Esquina:* No informada","*Comuna*: No informada","*MM*: RX-5, H-4","*Ubicación*: https://www.google.com/maps/search/?api=1&query=COMPLEJO%20DEPORTIVO%20ESTADIO%20CAP%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
   assert.equal(parseDispatch(text+" https://t.co/abc").corner,"");
 });
 test("dirección sin barra y ausencia real de ubicación",()=>{
@@ -123,6 +123,7 @@ test("catálogo CBT: todas las claves visibles, apoyos y alarmas",()=>{
    assert.ok(p,code);assert.equal(p.street,"CALLE",code);assert.equal(p.corner,"ESQUINA",code);
    assert.equal(p.comuna,"Tomé",code);assert.equal(p.units,"RX-5, B-9",code);
    assert.equal(describeKey(p.key,p.apoyo),description,code);
+   assert.equal(format({text:code+" CALLE / ESQUINA, TOMÉ RX-5, B-9"}).split("\n")[2],"*Descripción*: "+description,code);
    assert.ok(format({text:code+" CALLE / ESQUINA, TOMÉ RX-5, B-9"}).includes("query=CALLE%20y%20ESQUINA"));
  }
 });
@@ -211,4 +212,22 @@ test("etiqueta CLAVE en códigos numéricos, alarmas y apoyos",()=>{
  ["SEGUNDA ALARMA DE INCENDIO FORESTAL CALLE DE PRUEBA / ESQUINA DE PRUEBA, TALCAHUANO B-5, B-9","SEGUNDA ALARMA DE INCENDIO FORESTAL"],
  ["10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5","10-12"]
  ])assert.equal(format({text}).split("\n")[1],"*CLAVE* : "+key);
+});
+
+test("formato exacto simulacro HOSPITAL HIGUERAS, descripción debajo de clave",()=>{
+ const text="10-15 HOSPITAL HIGUERAS / LOS SAUCES B-8, F-1, F-6, BQ-7, X-4, RX-5";
+ assert.equal(format({text}),[
+ "*RX-5 despachado*","*CLAVE* : 10-15","*Descripción*: SIMULACRO","*Calle*: HOSPITAL HIGUERAS","*Esquina:* LOS SAUCES","*Comuna*: No informada","*MM*: B-8, F-1, F-6, BQ-7, X-4, RX-5","*Ubicación*: https://www.google.com/maps/search/?api=1&query=HOSPITAL%20HIGUERAS%20y%20LOS%20SAUCES%2C%20Chile","_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"].join("\n"));
+});
+test("descripciones de las siete alarmas X, apoyos y claves no catalogadas",()=>{
+ const {describeKey}=require("./filter.cjs");
+ for(const key of ["INCENDIO","INCENDIO FORESTAL","SEGUNDA ALARMA DE INCENDIO","TERCERA ALARMA DE INCENDIO","CUARTA ALARMA DE INCENDIO","SEGUNDA ALARMA DE INCENDIO FORESTAL","TERCERA ALARMA DE INCENDIO FORESTAL"]){
+   const description=describeKey(key);
+   assert.ok(description);
+   assert.equal(format({text:key+" CALLE / ESQUINA B-5"}).split("\n")[2],"*Descripción*: "+description);
+ }
+ const support=format({text:"10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5"}).split("\n");
+ assert.equal(support[2],"*Descripción*: APOYO A OTRO CUERPO");
+ assert.equal(support[3],"*Apoyo*: A 10-3");
+ assert.equal(format({text:"10-99 CALLE / ESQUINA B-5"}).split("\n")[2],"*Descripción*: No catalogada");
 });
