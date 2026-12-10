@@ -65,3 +65,29 @@ export async function testTeniente1Once({dir,env,log,format,connected,send}){
     log("PRUEBA TENIENTE1: "+(state==="submitted"?"enviada al socket; entrega no confirmada":state==="disconnected"?"sin conexión; omitida":"envío incierto; no se repite")+"; únicamente teniente1; sin envío de prueba al grupo ni otros oficiales");
   }
 }
+
+// One-time, private format verification, outside the live dispatch pipeline.
+export async function testOwnerDescriptionsOnce({dir,env,log,format,connected,recipient,send}){
+  if(env.WA_OWNER_DESCRIPTION_TEST!=="2026-12-10-01"||!connected())return;
+  if(typeof recipient!=="string"||!/^\d+@s\.whatsapp\.net$/.test(recipient)){log("PRUEBA DESCRIPCIONES: destino personal no verificable; sin envío");return;}
+  const samples=[
+    ["10-4-3","10-4-3 CALLE DE PRUEBA / ESQUINA DE PRUEBA, TALCAHUANO RX-5, B-9"],
+    ["10-0-4","10-0-4 CALLE DE PRUEBA / ESQUINA DE PRUEBA, TALCAHUANO B-5, B-9"]
+  ];
+  for(const [key,text] of samples){
+    if(!connected())return;
+    const body=format({text});
+    if(!body.includes("*CLAVE* : "+key)||!body.includes("*Descripción*: ")||body.includes("*Descripción*: No catalogada")){log("PRUEBA DESCRIPCIONES "+key+": formato inválido; sin envío");continue;}
+    const message="*PRUEBA PRIVADA — SIMULACIÓN*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body.replace(/^\*Ubicación\*: .*$/mu,"*Ubicación*: No aplica (dirección ficticia).")+"\n\n_FIN DE LA PRUEBA_";
+    const marker=path.join(dir,"wa-owner-description-test-20261210-01-"+key+".json");
+    try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+    catch(e){log("PRUEBA DESCRIPCIONES "+key+": "+(e.code==="EEXIST"?"ya registrada; no se repite":"registro no disponible; sin envío"));continue;}
+    let state="unknown";
+    try{if(!connected()){state="disconnected";continue;}state=await send(recipient,message)?"submitted":"unknown";}
+    catch{state="unknown";}
+    finally{
+      try{fs.writeFileSync(marker,JSON.stringify({state,at:new Date().toISOString()}),{mode:0o600});}catch{}
+      log("PRUEBA DESCRIPCIONES "+key+": "+(state==="submitted"?"enviada al socket; entrega no confirmada":state==="disconnected"?"omitida por desconexión":"envío incierto; sin reintento")+"; solo usuario; sin envío de prueba al grupo ni oficiales");
+    }
+  }
+}
