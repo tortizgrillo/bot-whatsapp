@@ -188,7 +188,7 @@ function format(post){
   const comuna=parsed.comuna||"No informada";
   const query=street+(corner?" y "+corner:"")+(parsed.comuna?", "+parsed.comuna:"")+", Chile";
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
-  return [title,"*CLAVE* : "+key,...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
+  return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
 // Strictly recognize alarm headers and the monitored units in the dispatched list.
 function isAlarmDispatch(text){
