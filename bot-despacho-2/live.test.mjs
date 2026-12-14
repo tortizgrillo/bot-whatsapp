@@ -160,3 +160,36 @@ test("dos pruebas de descripción solo al usuario y sin duplicados",async()=>{
   assert.ok(calls[1].message.includes("*CLAVE* : 10-0-4\n*Descripción*: INCENDIO EN SECTOR DE ALTO RIESGO"));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("comuna cartográfica solo con intersección única y cobertura completa",async()=>{
+ const {communes,streetKey,pairKey,findCommune}=await import("./commune-resolver.mjs");
+ assert.equal(streetKey("Av. Colón"),"colon");
+ const key=pairKey("COLÓN","Los Pinos"),index=Object.fromEntries(Object.keys(communes).map(c=>[c,new Set()]));
+ index.Hualpén.add(key);assert.equal(findCommune(index,"Los Pinos","AV COLÓN"),"Hualpén");
+ index.Talcahuano.add(key);assert.equal(findCommune(index,"COLON","LOS PINOS"),null);
+ index.Talcahuano.clear();delete index.Tomé;assert.equal(findCommune(index,"COLON","LOS PINOS"),null);
+ assert.equal(findCommune(index,"COLON",""),null);
+});
+test("índice OSM requiere nodo compartido dentro de la comuna y no solo calles homónimas",async()=>{
+ const {buildPairs,pairKey}=await import("./commune-resolver.mjs");
+ const elements=[{type:"relation",id:42,tags:{boundary:"administrative"}}];
+ for(let i=1;i<=25;i++)elements.push({type:"node",id:i});
+ const add=(id,name,nodes,alt_name)=>elements.push({type:"way",id,nodes,tags:{highway:"residential",name,alt_name}});
+ add(1,"Avenida Colón",[1,2]);add(2,"Los Pinos",[2,3]);add(3,"Lejos",[100,101]);add(4,"Otra",[101,102]);
+ for(let i=5;i<=11;i++)add(i,"Calle "+i,[i+2,i+3]);
+ const pairs=buildPairs(elements,42);
+ assert.ok(pairs.includes(pairKey("Colon","Los Pinos")));
+ assert.ok(!pairs.includes(pairKey("Lejos","Otra")));
+ assert.ok(!pairs.includes(pairKey("Colón","Calle 5")));
+ assert.throws(()=>buildPairs(elements,43));
+});
+test("mensaje enriquecido distingue inferencia y conserva comuna explícita y CB",()=>{
+ const p={text:"10-15 COLÓN / LOS PINOS RX-5"};
+ const inferred=format(p,"Hualpén");
+ assert.ok(inferred.includes("*Comuna*: Hualpén"));
+ assert.ok(inferred.includes("Comuna inferida por cruce"));
+ assert.ok(decodeURIComponent(inferred).includes("COLÓN y LOS PINOS, Hualpén, Chile"));
+ assert.ok(format(p).includes("*Comuna*: No informada"));
+ assert.ok(format({text:"10-15 COLÓN / LOS PINOS, TALCAHUANO RX-5"},"Hualpén").includes("*Comuna*: Talcahuano"));
+ assert.ok(format({text:"10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5"},"Hualpén").includes("*Comuna*: Tomé"));
+});
