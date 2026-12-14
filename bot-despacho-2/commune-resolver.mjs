@@ -40,7 +40,7 @@ export function findCommune(index,street,corner){
  const candidates=Object.keys(communes).filter(c=>index[c].has(key));
  return candidates.length===1?candidates[0]:null;
 }
-export const endpoints=Object.freeze(["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"]);
+export const endpoints=Object.freeze(["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter"]);
 export async function downloadPairs({id,fetcher=fetch,pause=sleep,log=()=>{}}){
  const q='[out:json][timeout:60];rel('+id+')->.r;.r out tags;.r map_to_area ->.a;way(area.a)["highway"]["name"]->.roads;.roads out body;node(w.roads)(area.a);out ids;';
  let last;
@@ -52,6 +52,8 @@ export async function downloadPairs({id,fetcher=fetch,pause=sleep,log=()=>{}}){
    if(!r.ok){
     const error=Error("HTTP "+r.status);
     error.status=r.status;
+    const retry=r.headers?.get?.("retry-after");
+    if(retry){const seconds=Number(retry);error.retryAfterMs=Number.isFinite(seconds)?Math.max(0,seconds*1000):Math.max(0,Date.parse(retry)-Date.now())||0;}
     throw error;
    }
    const text=await r.text();if(text.length>25000000)throw Error("Respuesta excesiva");
@@ -60,16 +62,21 @@ export async function downloadPairs({id,fetcher=fetch,pause=sleep,log=()=>{}}){
   }catch(e){
    last=e;log("COMUNAS OSM: "+new URL(url).hostname+"; "+(e.status?"HTTP "+e.status:"respuesta incompleta o tiempo agotado"));
    // Respect provider throttling; do not route around a rate limit.
-   if(e.status===429)throw e;
-   if(i+1<endpoints.length)await pause(5000);
+   if([403,406,429].includes(e.status))throw e;
+   if(i+1<endpoints.length)await pause(30000);
   }
  }
  throw last||Error("Sin servidor disponible");
 }
 
-const DAY=86400000, HOUR=3600000, MAX_AGE=90*DAY, REFRESH=30*DAY;
-export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch}){
- const folder=path.join(dir,"osm-intersections-v1");let index=null,running=false,nextAllowed=0;
+const DAY=86400000, MINUTE=60000, MAX_AGE=90*DAY, REFRESH=30*DAY;
+export function restrictionDelay(error){
+ if([403,406].includes(error?.status))return Math.max(15*MINUTE,error.retryAfterMs||0);
+ if(error?.status===429)return Math.max(MINUTE,error.retryAfterMs||0);
+ return 0;
+}
+export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch,pause=sleep}){
+ const folder=path.join(dir,"osm-intersections-v1");let index=null,running=false,nextAllowed=0,started=false;
  if(env.WA_OSM_COMMUNE!=="true")return {resolve:()=>null,start:()=>{}};
  function file(c){return path.join(folder,communes[c]+".json");}
  function read(c){
@@ -84,26 +91,28 @@ export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch}){
   if(running||Date.now()<nextAllowed)return;running=true;
   try{
    fs.mkdirSync(folder,{recursive:true,mode:0o700});load();
-   let consecutiveFailures=0;
+   let failed=0;
    for(const [c,id] of Object.entries(communes)){
     const old=read(c);if(old&&Date.now()-old.fetched<REFRESH)continue;
     try{
-     const {pairs,source}=await downloadPairs({id,fetcher,log});
+     const {pairs,source}=await downloadPairs({id,fetcher,log,pause});
      const f=file(c);fs.writeFileSync(f+".tmp",JSON.stringify({relation:id,fetched:Date.now(),pairs,source}),{mode:0o600});fs.renameSync(f+".tmp",f);
-     consecutiveFailures=0;
      log("COMUNAS OSM: "+c+"; "+pairs.length+" cruces indexados; fuente "+source);load();
     }catch(e){
-     consecutiveFailures++;
+     failed++;
      log("COMUNAS OSM: descarga pendiente para "+c+"; se conserva índice anterior si existe; "+(e.status?"HTTP "+e.status:"servidores no disponibles o respuesta incompleta"));
-     if(e.status===429||consecutiveFailures>=2){nextAllowed=Date.now()+HOUR;log("COMUNAS OSM: pausa de descarga de una hora; despachos sin cambios");break;}
+     const delay=restrictionDelay(e);
+     if(delay){nextAllowed=Date.now()+delay;log("COMUNAS OSM: límite explícito del proveedor; próximo intento tras "+Math.ceil(delay/1000)+" s; despachos sin cambios");break;}
+     await pause(30000);
     }
-    await sleep(5000);
+    await pause(5000);
    }
-  }catch{log("COMUNAS OSM: índice no disponible; envío original sin cambios");}
+   if(failed&&Date.now()>=nextAllowed){nextAllowed=Date.now()+MINUTE;log("COMUNAS OSM: pasada finalizada; se reintentarán solo comunas pendientes en 60 s");}
+  }catch{nextAllowed=Date.now()+MINUTE;log("COMUNAS OSM: índice no disponible; envío original sin cambios");}
   finally{running=false;}
  }
  return {resolve:(parsed)=>{
    if(!parsed||parsed.comuna||!parsed.corner)return null;
    return findCommune(index,parsed.street,parsed.corner);
- },start:()=>{void refresh();const timer=setInterval(()=>void refresh(),HOUR);timer.unref();}};
+ },refresh,start:()=>{if(started)return;started=true;const tick=async()=>{await refresh();const delay=Math.max(1000,nextAllowed-Date.now(),index?DAY:MINUTE);const timer=setTimeout(()=>void tick(),delay);timer.unref();};void tick();}};
 }
