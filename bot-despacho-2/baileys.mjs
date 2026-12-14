@@ -189,6 +189,28 @@ async function connect(){
             }}).catch(()=>log("PRUEBA DESCRIPCIONES: error aislado"));
           }
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
+          // User-authorized one-time private OSM test batch; never uses group or officers.
+          void (async()=>{
+            if(env.WA_OSM_OWNER_TEST!=="20261214-01")return;
+            let recipient;
+            try{const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));recipient=jidNormalizedUser(previous?.me?.id||"");}catch{return log("OSM PRIVADO: destino personal no disponible");}
+            if(!/^\d+@s\.whatsapp\.net$/.test(recipient))return log("OSM PRIVADO: destino inválido");
+            const samples=["10-4-3 BLANCO ENCALADA / BULNES RX-5, B-9","10-0-4 O'HIGGINS / ANÍBAL PINTO B-5","10-3-9 NOGUEIRA / IGNACIO SERRANO MX-5"];
+            for(let i=0;i<samples.length;i++){
+              if(closing||disconnected||socket!==sock)return;
+              const post={text:samples[i]},parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed);
+              const body=format(post,inferred||undefined);
+              const marker=path.join(dir,"wa-osm-owner-20261214-01-"+i+".json");
+              try{fs.writeFileSync(marker,JSON.stringify({state:"attempted"}),{flag:"wx",mode:0o600});}catch{continue;}
+              try{
+                const sent=await sock.sendMessage(recipient,{text:"*PRUEBA PRIVADA — SIMULACIÓN "+(i+1)+"/3*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body+"\n\n_FIN DE LA PRUEBA_",linkPreview:null});
+                const state=sent?.key?.id?"submitted":"unknown";
+                fs.writeFileSync(marker,JSON.stringify({state,comuna:inferred}),{mode:0o600});
+                log("OSM PRIVADO: "+(i+1)+"/3; comuna "+(inferred||"No informada")+"; "+state+"; solo usuario");
+              }catch{log("OSM PRIVADO: "+(i+1)+"/3; envío incierto; sin reintento");}
+            }
+          })().catch(()=>log("OSM PRIVADO: error aislado"));
+
           return;
         }
         await selfTest(sock);
