@@ -27,7 +27,24 @@ const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 const communeResolver=createCommuneResolver({dir,log,env});
-if(live){communeResolver.start();}
+if(live){communeResolver.start();
+ // Read-only local diagnostic; no dispatch, no network request, no WhatsApp send.
+ try{
+  const cases=[
+   ["Talcahuano","BLANCO ENCALADA","BULNES","Talcahuano"],
+   ["Concepción","O'HIGGINS","ANÍBAL PINTO","Concepción"],
+   ["Tomé","NOGUEIRA","IGNACIO SERRANO","Tomé"],
+   ["Inexistente","CALLE FICTICIA ZZZ999","ESQUINA FICTICIA ZZZ999",null]
+  ];
+  let passed=0;
+  for(const [label,street,corner,expected] of cases){
+   const actual=communeResolver.resolve({street,corner});
+   const ok=actual===expected; if(ok)passed++;
+   log("COMUNAS OSM PRUEBA: "+JSON.stringify({label,street,corner,expected,actual,ok}));
+  }
+  log("COMUNAS OSM PRUEBA: "+passed+"/"+cases.length+" coincidencias esperadas; sin envíos");
+ }catch{log("COMUNAS OSM PRUEBA: diagnóstico no disponible; sin envíos");}
+}
 const webAbort=new AbortController();
 const oauthServer=startOAuth({dir,log,env});
 let apiStarted=false,liveController=null,liveTask=null;
