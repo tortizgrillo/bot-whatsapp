@@ -171,22 +171,23 @@ async function connect(){
             const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:preview});
             return Boolean(sent?.key?.id);
           }});
-          const sendFourth=async(message,post,fresh,preview,units)=>{
+          const sendFourth=async(message,post,fresh,preview,units,testIndex=0)=>{
             if(!fourthPhone||!units.length||!/^\d{1,25}$/.test(post.id||"")||!fresh())return false;
-            const marker=path.join(dir,"wa-fourth-"+post.id+".json");
+            const marker=path.join(dir,testIndex?"wa-fourth-test-20261214-01-"+testIndex+".json":"wa-fourth-"+post.id+".json");
             try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
             catch(e){if(e.code!=="EEXIST")log("CUARTA PRIVADA: registro no disponible; ID "+post.id);return false;}
             let state="unknown";
             try{
               if(closing||disconnected||socket!==sock||!fresh()){state="expired";return false;}
-              const body=message.replace(/^[^\n]*/u,()=>fourthTitle(units));
+              let body=message.replace(/^[^\n]*/u,()=>fourthTitle(units));
+              if(testIndex)body="*PRUEBA PRIVADA — SIMULACIÓN "+testIndex+"/2*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body+"\n\n_FIN DE LA PRUEBA_";
               const sent=await sock.sendMessage(fourthPhone+"@s.whatsapp.net",{text:body,linkPreview:preview});
               if(sent?.key?.id){state="submitted";return true;}
               return false;
             }catch{return false;}
             finally{
               try{fs.writeFileSync(marker,JSON.stringify({state,at:new Date().toISOString()}),{mode:0o600});}catch{}
-              log("CUARTA PRIVADA: ID "+post.id+"; "+(state==="submitted"?"enviado al socket; entrega no confirmada":state==="expired"?"omitido por vigencia":"envío incierto; sin reintento"));
+              log((testIndex?"CUARTA PRUEBA PRIVADA: "+testIndex+"/2":"CUARTA PRIVADA: ID "+post.id)+"; "+(state==="submitted"?"enviado al socket; entrega no confirmada":state==="expired"?"omitido por vigencia":"envío incierto; sin reintento"));
             }
           };
           liveTask=runApiDry({dir,log,signal,matches:text=>dispatchMatches(text)||Boolean(fourthPhone&&fourthUnits(text).length),format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
@@ -208,6 +209,23 @@ async function connect(){
               return Boolean(sent?.key?.id);
             },notifyPrivate:()=>privateAlerts(message,post,fresh,preview)});
           },env}).then(()=>{if(!signal.aborted)monitor.failed("Lectura de X detenida; revisar registros de Railway.");}).catch(e=>{if(!signal.aborted){const reason=Number.isInteger(e.status)?"HTTP "+e.status:"revisar configuración o respuesta";log("BOT LIVE: lector detenido; "+reason);monitor.failed("Lectura de X detenida: "+reason);}});
+          // Explicit user-authorized two-message commissioning; private route only.
+          void (async()=>{
+            if(env.WA_FOURTH_TEST_ONCE!=="20261214-01"||!fourthPhone)return;
+            const connected=()=>!closing&&!disconnected&&socket===sock&&!signal.aborted;
+            const samples=[
+              {id:"1",text:"10-4-3 BLANCO ENCALADA / BULNES B-4",expected:["B-4"]},
+              {id:"2",text:"10-0-4 NOGUEIRA / IGNACIO SERRANO H-4, X-4",expected:["H-4","X-4"]}
+            ];
+            for(let i=0;i<samples.length;i++){
+              if(!connected())return;
+              const post=samples[i],units=fourthUnits(post.text);
+              if(dispatchMatches(post.text)||JSON.stringify(units)!==JSON.stringify(post.expected)){log("CUARTA PRUEBA PRIVADA: filtro inválido; sin envío");continue;}
+              if(fs.existsSync(path.join(dir,"wa-fourth-test-20261214-01-"+(i+1)+".json")))continue;
+              const parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed),point=communeResolver.locate(parsed);
+              await sendFourth(format(post,inferred,point),post,connected,null,units,i+1);
+            }
+          })().catch(()=>log("CUARTA PRUEBA PRIVADA: error aislado; sin reintento automático"));
           void testTeniente1Once({dir,env,log,format,connected:()=>!closing&&!disconnected&&socket===sock,send:async(phone,message)=>{
             if(closing||disconnected||socket!==sock)throw Error("Sin conexión");
             const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:null});
