@@ -234,14 +234,14 @@ test("descarga recorre pendientes aunque fallen dos comunas y conserva archivos 
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"osm-retry-test-"));
  const folder=path.join(dir,"osm-intersections-v1");
  fs.mkdirSync(folder);
- fs.writeFileSync(path.join(folder,communes.Talcahuano+".json"),JSON.stringify({relation:communes.Talcahuano,fetched:Date.now(),pairs:["a|b"]}));
+ fs.writeFileSync(path.join(folder,communes.Talcahuano+".json"),JSON.stringify({relation:communes.Talcahuano,fetched:Date.now(),pairs:["a|b"],coordsVersion:1,points:[["a|b",-36.7,-73.1]]}));
  const calls=[],logs=[];
  const resolver=createCommuneResolver({dir,env:{WA_OSM_COMMUNE:"true"},log:s=>logs.push(s),pause:async()=>{},fetcher:async url=>{
    const id=Number(/rel\((\d+)\)/.exec(new URL(url).searchParams.get("data"))[1]);
    calls.push(id);
    if(id===communes.Hualpén||id===communes.Concepción)return {ok:false,status:502};
    const elements=[{type:"relation",id,tags:{boundary:"administrative"}}];
-   for(let i=1;i<=30;i++)elements.push({type:"node",id:i});
+   for(let i=1;i<=30;i++)elements.push({type:"node",id:i,lat:-36.7+i/10000,lon:-73.1});
    for(let i=1;i<=11;i++)elements.push({type:"way",id:i,nodes:[i,i+1],tags:{highway:"residential",name:"Calle "+i}});
    return {ok:true,text:async()=>JSON.stringify({elements})};
  }});
@@ -259,4 +259,34 @@ test("OpenStreetMap es el único proveedor de comunas y no carga Geoapify",()=>{
  const source=fs.readFileSync(new URL("./baileys.mjs",import.meta.url),"utf8");
  assert.ok(source.includes("communeResolver.start()"));
  assert.ok(!/geoapify/i.test(source));
+});
+
+test("coordenadas OSM solo para nodos únicos; no inventa ni promedia cruces repetidos",async()=>{
+ const {buildSnapshot,pairKey,findPoint,communes}=await import("./commune-resolver.mjs");
+ const elements=[{type:"relation",id:42,tags:{boundary:"administrative"}}];
+ for(let i=1;i<=30;i++)elements.push({type:"node",id:i,lat:-36.7+i/10000,lon:-73.1});
+ const road=(id,name,nodes)=>elements.push({type:"way",id,nodes,tags:{highway:"residential",name}});
+ road(1,"Colon",[1,2,3]);road(2,"Los Pinos",[2,4]);road(3,"Otra",[3,5]);road(4,"Otra",[1,6]);
+ for(let i=5;i<=11;i++)road(i,"Calle "+i,[i+4,i+5]);
+ const snap=buildSnapshot(elements,42,true),key=pairKey("Colón","Los Pinos");
+ const index=Object.fromEntries(Object.keys(communes).map(c=>[c,new Set()])),points=Object.fromEntries(Object.keys(communes).map(c=>[c,new Map()]));
+ index.Hualpén=new Set(snap.pairs);points.Hualpén=new Map(snap.points.map(([k,lat,lon])=>[k,[lat,lon]]));
+ const p=findPoint(index,points,{street:"Colón",corner:"Los Pinos"});assert.deepEqual(p,{comuna:"Hualpén",lat:-36.7+2/10000,lon:-73.1});
+ assert.ok(index.Hualpén.has(pairKey("Colon","Otra")));
+ assert.equal(findPoint(index,points,{street:"Colon",corner:"Otra"}),null);
+ index.Talcahuano.add(key);
+ assert.equal(findPoint(index,points,{street:"Colon",corner:"Los Pinos"}),null);
+ assert.deepEqual(findPoint(index,points,{street:"Colon",corner:"Los Pinos",comuna:"Hualpén"}),p);
+ assert.equal(findPoint(index,points,{street:"Colon",corner:"Los Pinos",comuna:"Hualpén",comunaFuente:"CB"}),null);
+ assert.equal(findPoint(index,null,{street:"Colon",corner:"Los Pinos"}),null);
+ assert.throws(()=>buildSnapshot(elements.map(e=>e.type==="node"?{...e,lat:undefined}:e),42,true));
+});
+test("Google Maps recibe coordenadas solo si corresponden a comuna y cruce",()=>{
+ const post={text:"10-15 COLÓN / LOS PINOS RX-5"},point={comuna:"Hualpén",lat:-36.7,lon:-73.1};
+ const pin=format(post,"Hualpén",point);
+ assert.ok(pin.includes("query=-36.7%2C-73.1"));assert.ok(pin.includes("*Comuna*: Hualpén"));
+ assert.ok(!pin.includes("OpenStreetMap"));
+ assert.ok(decodeURIComponent(format(post,"Hualpén",{...point,comuna:"Talcahuano"})).includes("COLÓN y LOS PINOS, Hualpén, Chile"));
+ assert.ok(!format(post,"Hualpén",{...point,lat:100}).includes("query=100"));
+ assert.ok(!format({text:"10-15 COLÓN / LOS PINOS, TALCAHUANO RX-5"},"Hualpén",point).includes("query=-36.7"));
 });

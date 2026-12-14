@@ -178,7 +178,7 @@ function filteredUnits(text){
   const found=cleanText(text).match(new RegExp(unitPattern.source,"giu"))||[];
   return [...new Set(found.map(unit=>unit.toUpperCase().replace(/\s+/gu,"").replace(/[–—]/gu,"-")))];
 }
-function format(post,inferredCommune=null){
+function format(post,inferredCommune=null,point=null){
   const original=cleanText(post?.text);
   const parsed=parseDispatch(original);
   const selected=filteredUnits(parsed?.units||original);
@@ -188,7 +188,8 @@ function format(post,inferredCommune=null){
   const inferred=!parsed.comuna&&typeof inferredCommune==="string"?lookup.get(norm(inferredCommune)):null;
   const comuna=parsed.comuna||inferred||"No informada";
   const query=street+(corner?" y "+corner:"")+((parsed.comuna||inferred)?", "+comuna:"")+", Chile";
-  const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
+  const exact=point&&corner&&parsed.comunaFuente!=="CB"&&point.comuna===comuna&&Number.isFinite(point.lat)&&Number.isFinite(point.lon)&&point.lat>=-38&&point.lat<=-35&&point.lon>=-74&&point.lon<=-71;
+  const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(exact?point.lat+","+point.lon:query);
   return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:inferred?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
 // Strictly recognize alarm headers and the monitored units in the dispatched list.

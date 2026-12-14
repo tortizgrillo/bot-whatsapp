@@ -163,7 +163,7 @@ async function connect(){
           }});
           liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
-            try{const inferred=communeResolver.resolve(parseDispatch(post.text));if(inferred){message=format(post,inferred);log("COMUNAS OSM: inferida "+inferred+" para ID "+post.id);}}catch{log("COMUNAS OSM: resolución fallida; se conserva mensaje original");}
+            try{const parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed),point=communeResolver.locate(parsed);if(inferred||point){message=format(post,inferred,point);if(inferred)log("COMUNAS OSM: inferida "+inferred+" para ID "+post.id);if(point)log("COORDENADAS OSM: enlace exacto para ID "+post.id);}}catch{log("COMUNAS OSM: resolución fallida; se conserva mensaje original");}
             let preview=null;
             const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
             if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
@@ -199,7 +199,7 @@ async function connect(){
             for(let i=0;i<samples.length;i++){
               if(closing||disconnected||socket!==sock)return;
               const post={text:samples[i]},parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed);
-              const body=format(post,inferred||undefined);
+              const body=format(post,inferred||undefined,communeResolver.locate(parsed));
               const marker=path.join(dir,"wa-osm-owner-20261214-01-"+i+".json");
               try{fs.writeFileSync(marker,JSON.stringify({state:"attempted"}),{flag:"wx",mode:0o600});}catch{continue;}
               try{
