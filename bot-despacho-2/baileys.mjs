@@ -190,14 +190,15 @@ async function connect(){
             }
           };
           liveTask=runApiDry({dir,log,signal,matches:text=>dispatchMatches(text)||Boolean(fourthPhone&&fourthUnits(text).length),format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
-            if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
+            const groupMatch=dispatchMatches(post.text);
+            const units=fourthPhone?fourthUnits(post.text):[];
+            const unavailable=()=>closing||disconnected||socket!==sock||!fresh();
+            if(unavailable()){if(!groupMatch)return {privateOnly:true,submitted:false};throw Error("Conexión o despacho no vigente");}
             try{const parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed),point=communeResolver.locate(parsed);if(inferred||point){message=format(post,inferred,point);if(inferred)log("COMUNAS OSM: inferida "+inferred+" para ID "+post.id);if(point)log("COORDENADAS OSM: enlace exacto para ID "+post.id);}}catch{log("COMUNAS OSM: resolución fallida; se conserva mensaje original");}
             let preview=null;
             const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
             if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
-            if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
-            const units=fourthPhone?fourthUnits(post.text):[];
-            if(!dispatchMatches(post.text)){
+            if(!groupMatch){
               return {privateOnly:true,submitted:await sendFourth(message,post,fresh,preview,units)};
             }
             if(units.length)void sendFourth(message,post,fresh,preview,units).catch(()=>log("CUARTA PRIVADA: fallo aislado; grupo sin cambios"));
