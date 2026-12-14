@@ -218,3 +218,37 @@ test("descarga OSM rechaza respuesta parcial y no declara cobertura",async()=>{
  await assert.rejects(downloadPairs({id:42,pause:async()=>{},fetcher:async()=>{attempts++;return {ok:true,text:async()=>JSON.stringify({remark:"timeout",elements:[]})};}}),/Respuesta incompleta/);
  assert.equal(attempts,2);
 });
+
+test("errores transitorios no imponen pausa larga; límites del proveedor se respetan",async()=>{
+ const {restrictionDelay}=await import("./commune-resolver.mjs");
+ assert.equal(restrictionDelay({status:502}),0);
+ assert.equal(restrictionDelay({status:504}),0);
+ assert.equal(restrictionDelay({status:429}),60000);
+ assert.equal(restrictionDelay({status:429,retryAfterMs:180000}),180000);
+ assert.equal(restrictionDelay({status:403}),900000);
+});
+test("descarga recorre pendientes aunque fallen dos comunas y conserva archivos previos",async()=>{
+ const {communes,createCommuneResolver}=await import("./commune-resolver.mjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"osm-retry-test-"));
+ const folder=path.join(dir,"osm-intersections-v1");
+ fs.mkdirSync(folder);
+ fs.writeFileSync(path.join(folder,communes.Talcahuano+".json"),JSON.stringify({relation:communes.Talcahuano,fetched:Date.now(),pairs:["a|b"]}));
+ const calls=[],logs=[];
+ const resolver=createCommuneResolver({dir,env:{WA_OSM_COMMUNE:"true"},log:s=>logs.push(s),pause:async()=>{},fetcher:async url=>{
+   const id=Number(/rel\((\d+)\)/.exec(new URL(url).searchParams.get("data"))[1]);
+   calls.push(id);
+   if(id===communes.Hualpén||id===communes.Concepción)return {ok:false,status:502};
+   const elements=[{type:"relation",id,tags:{boundary:"administrative"}}];
+   for(let i=1;i<=30;i++)elements.push({type:"node",id:i});
+   for(let i=1;i<=11;i++)elements.push({type:"way",id:i,nodes:[i,i+1],tags:{highway:"residential",name:"Calle "+i}});
+   return {ok:true,text:async()=>JSON.stringify({elements})};
+ }});
+ try{
+  await resolver.refresh();
+  assert.ok(!calls.includes(communes.Talcahuano));
+  assert.ok(calls.includes(communes["Santa Juana"]));
+  assert.ok(logs.some(s=>s.includes("cobertura 10/12")));
+  assert.ok(logs.some(s=>s.includes("pendientes en 60 s")));
+  assert.equal(resolver.resolve({street:"a",corner:"b"}),null);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
