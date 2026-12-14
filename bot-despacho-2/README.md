@@ -19,3 +19,7 @@ Para vincular: con la cuenta exclusiva ya incorporada al grupo, revisar código 
 Cambiar a dry-run para comprobar lectura y filtro sin enviar. El modo usa estado separado. Cambiar a live solo tras validar y autorizar gastos; al primer inicio no se reenvían publicaciones históricas. No hay garantía de tiempo real ni de disponibilidad 24/7. La librería WhatsApp Web no es oficial y puede dejar de funcionar o causar restricciones de cuenta.
 Si una entrega queda incierta, el bot se detiene para evitar un reenvío automático duplicado. Revisar manualmente el grupo y el archivo dispatch-state.json del volumen antes de limpiar pending (si se entregó, avanzar sinceId al ID pendiente; si no, conservar sinceId para reintentar). Detener el servicio antes de modificar el archivo y guardar copia. No borrar la sesión.
 Para pruebas locales: npm install y npm test. Docker ejecuta pruebas unitarias durante la compilación. No se ha validado aún la entrega real ni el build en Railway.
+
+## Fuente cartográfica
+
+La detección local de comunas utiliza datos © OpenStreetMap contributors, bajo ODbL: https://www.openstreetmap.org/copyright. Los resultados inferidos no son confirmaciones de la Central; los destinatarios deben comprobar la ubicación antes de actuar. Los mensajes individuales muestran la comuna como inferida, sin pie cartográfico.
