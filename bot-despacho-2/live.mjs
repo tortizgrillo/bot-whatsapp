@@ -51,6 +51,12 @@ export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,fo
        s.pending=p.id;save(file,s);
        try{
          const sent=await sendGroup(message,p,fresh);
+         if(sent?.privateOnly===true){
+           if(sent.submitted)s.submitted++;
+           s.since=p.id;s.pending=null;save(file,s);
+           log("BOT LIVE: ruta privada exclusiva; "+(sent.submitted?"envío al socket":"sin confirmación de envío privado")+"; ID "+p.id);
+           continue;
+         }
          if(!sent)throw Error("Envío no confirmado");
          s.submitted++;s.since=p.id;s.pending=null;save(file,s);
          log("BOT LIVE: mensaje enviado al socket; entrega no confirmada; ID "+p.id);
