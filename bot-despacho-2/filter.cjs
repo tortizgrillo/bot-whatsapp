@@ -144,6 +144,13 @@ function readHeader(value){
 }
 function parseDispatch(text){
   const original=cleanText(text);
+  // Alternate dispatch syntax: SALE <units> A <key> <address>.
+  const departure=/^SALE\s+([A-ZÁÉÍÓÚÑ]{1,8}\s*[-–—]\s*\d{1,4}[A-Z]?(?:-\d+)?(?:\s*(?:[,;]|\by\b|&)\s*[A-ZÁÉÍÓÚÑ]{1,8}\s*[-–—]\s*\d{1,4}[A-Z]?(?:-\d+)?)*)\s+A\s+(.+)$/iu.exec(original);
+  if(departure){
+    const header=readHeader(departure[2]);
+    if(!header)return null;
+    return parseDispatch(departure[2]+" "+departure[1]);
+  }
   const header=readHeader(original);
   if(!header)return null;
   let body=header[2].trim();
@@ -194,7 +201,8 @@ function format(post,inferredCommune=null,point=null){
 }
 // Strictly recognize alarm headers and the monitored units in the dispatched list.
 function isAlarmDispatch(text){
-  const original=cleanText(text),header=readHeader(original);
+  const original=cleanText(text),parsedDeparture=/^SALE\s/iu.test(original)?parseDispatch(original):null,header=readHeader(original);
+  if(parsedDeparture)return (Object.hasOwn(xAlarmAliases,parsedDeparture.key)||/^(?:1RA|2DA|3RA|4TA) ALARMA /.test(parsedDeparture.key))&&filteredUnits(parsedDeparture.units).length>0;
   if(!header)return false;
   const key=header[1];
   if(!Object.hasOwn(xAlarmAliases,key)&&!(Object.hasOwn(catalog,key)&&/^(?:1RA|2DA|3RA|4TA) ALARMA /.test(key)))return false;
