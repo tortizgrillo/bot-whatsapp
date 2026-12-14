@@ -189,27 +189,43 @@ async function connect(){
             }}).catch(()=>log("PRUEBA DESCRIPCIONES: error aislado"));
           }
           void hospitalPrivateTest(sock,()=>!closing&&!disconnected&&socket===sock).catch(()=>log("Hospital prueba privada: error; sin reintento"));
-          // User-authorized one-time private OSM test batch; never uses group or officers.
+          // User-authorized two-message test, gated on full local coordinate coverage.
           void (async()=>{
-            if(env.WA_OSM_OWNER_TEST!=="20261214-01")return;
+            if(env.WA_OSM_OWNER_TEST!=="20261214-coordinates-02")return;
             let recipient;
-            try{const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));recipient=jidNormalizedUser(previous?.me?.id||"");}catch{return log("OSM PRIVADO: destino personal no disponible");}
-            if(!/^\d+@s\.whatsapp\.net$/.test(recipient))return log("OSM PRIVADO: destino inválido");
-            const samples=["10-4-3 BLANCO ENCALADA / BULNES RX-5, B-9","10-0-4 O'HIGGINS / ANÍBAL PINTO B-5","10-3-9 NOGUEIRA / IGNACIO SERRANO MX-5"];
-            for(let i=0;i<samples.length;i++){
-              if(closing||disconnected||socket!==sock)return;
-              const post={text:samples[i]},parsed=parseDispatch(post.text),inferred=communeResolver.resolve(parsed);
-              const body=format(post,inferred||undefined,communeResolver.locate(parsed));
-              const marker=path.join(dir,"wa-osm-owner-20261214-01-"+i+".json");
-              try{fs.writeFileSync(marker,JSON.stringify({state:"attempted"}),{flag:"wx",mode:0o600});}catch{continue;}
-              try{
-                const sent=await sock.sendMessage(recipient,{text:"*PRUEBA PRIVADA — SIMULACIÓN "+(i+1)+"/3*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body+"\n\n_FIN DE LA PRUEBA_",linkPreview:null});
-                const state=sent?.key?.id?"submitted":"unknown";
-                fs.writeFileSync(marker,JSON.stringify({state,comuna:inferred}),{mode:0o600});
-                log("OSM PRIVADO: "+(i+1)+"/3; comuna "+(inferred||"No informada")+"; "+state+"; solo usuario");
-              }catch{log("OSM PRIVADO: "+(i+1)+"/3; envío incierto; sin reintento");}
+            try{const previous=JSON.parse(fs.readFileSync(path.join(dir,"wa-baileys-qr-recovery-1","creds.json"),"utf8"));recipient=jidNormalizedUser(previous?.me?.id||"");}catch{return log("OSM COORD PRIVADO: destino personal no disponible");}
+            if(!/^\d+@s\.whatsapp\.net$/.test(recipient))return log("OSM COORD PRIVADO: destino inválido");
+            const samples=[["10-4-3 BLANCO ENCALADA / BULNES RX-5, B-9","Talcahuano"],["10-3-9 NOGUEIRA / IGNACIO SERRANO MX-5","Tomé"]];
+            const connected=()=>!closing&&!disconnected&&socket===sock&&!signal.aborted;
+            const marker=i=>path.join(dir,"wa-osm-coordinates-owner-20261214-02-"+i+".json");
+            if(samples.every((_,i)=>fs.existsSync(marker(i))))return;
+            log("OSM COORD PRIVADO: dos pruebas pendientes de cobertura completa y coordenadas válidas");
+            while(connected()){
+              const ready=samples.map(([text,expected])=>{
+                const post={text},parsed=parseDispatch(text),inferred=communeResolver.resolve(parsed),point=communeResolver.locate(parsed);
+                if(inferred!==expected||point?.comuna!==expected)return null;
+                const body=format(post,inferred,point);
+                if(!body.includes("query="+encodeURIComponent(point.lat+","+point.lon)))return null;
+                return {body,point};
+              });
+              const control=communeResolver.locate({street:"CALLE FICTICIA ZZZ999",corner:"ESQUINA FICTICIA ZZZ999"});
+              if(ready.every(Boolean)&&!control){
+                for(let i=0;i<ready.length;i++){
+                  if(!connected())return;
+                  const {body,point}=ready[i],file=marker(i);
+                  try{fs.writeFileSync(file,JSON.stringify({state:"attempted",point}),{flag:"wx",mode:0o600});}catch{continue;}
+                  try{
+                    const sent=await sock.sendMessage(recipient,{text:"*PRUEBA PRIVADA — SIMULACIÓN "+(i+1)+"/2*\n_No corresponde a una emergencia real. No requiere acción._\n\n"+body+"\n\n_FIN DE LA PRUEBA_",linkPreview:null});
+                    const state=sent?.key?.id?"submitted":"unknown";
+                    fs.writeFileSync(file,JSON.stringify({state,point}),{mode:0o600});
+                    log("OSM COORD PRIVADO: "+(i+1)+"/2; "+point.comuna+"; "+state+"; solo usuario; enlace por coordenadas");
+                  }catch{log("OSM COORD PRIVADO: "+(i+1)+"/2; envío incierto; sin reintento");}
+                }
+                return;
+              }
+              await new Promise(resolve=>{const timer=setTimeout(resolve,15000);timer.unref();});
             }
-          })().catch(()=>log("OSM PRIVADO: error aislado"));
+          })().catch(()=>log("OSM COORD PRIVADO: error aislado"));
 
           return;
         }
