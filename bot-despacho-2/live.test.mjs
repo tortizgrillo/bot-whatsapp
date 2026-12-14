@@ -193,3 +193,28 @@ test("mensaje enriquecido distingue inferencia y conserva comuna explícita y CB
  assert.ok(format({text:"10-15 COLÓN / LOS PINOS, TALCAHUANO RX-5"},"Hualpén").includes("*Comuna*: Talcahuano"));
  assert.ok(format({text:"10-12 A 10-3 NOGUEIRA / IGNACIO SERRANO - CB TOMÉ MX-5"},"Hualpén").includes("*Comuna*: Tomé"));
 });
+
+test("descarga OSM utiliza servidor alternativo ante 502 y respeta 429",async()=>{
+ const {downloadPairs,pairKey,endpoints}=await import("./commune-resolver.mjs");
+ const elements=[{type:"relation",id:42,tags:{boundary:"administrative"}}];
+ for(let i=1;i<=30;i++)elements.push({type:"node",id:i});
+ for(let i=1;i<=11;i++)elements.push({type:"way",id:i,nodes:[i,i+1],tags:{highway:"residential",name:"Calle "+i}});
+ const calls=[];
+ const result=await downloadPairs({id:42,pause:async()=>{},fetcher:async url=>{
+   calls.push(url);
+   if(calls.length===1)return {ok:false,status:502};
+   return {ok:true,text:async()=>JSON.stringify({elements})};
+ }});
+ assert.equal(calls.length,2);
+ assert.ok(calls[0].startsWith(endpoints[0]+"?"));
+ assert.ok(calls[1].startsWith(endpoints[1]+"?"));
+ assert.ok(result.pairs.includes(pairKey("Calle 1","Calle 2")));
+ let throttled=0;
+ await assert.rejects(downloadPairs({id:42,pause:async()=>{},fetcher:async()=>{throttled++;return {ok:false,status:429};}}),/HTTP 429/);
+ assert.equal(throttled,1);
+});
+test("descarga OSM rechaza respuesta parcial y no declara cobertura",async()=>{
+ const {downloadPairs}=await import("./commune-resolver.mjs");let attempts=0;
+ await assert.rejects(downloadPairs({id:42,pause:async()=>{},fetcher:async()=>{attempts++;return {ok:true,text:async()=>JSON.stringify({remark:"timeout",elements:[]})};}}),/Respuesta incompleta/);
+ assert.equal(attempts,2);
+});
