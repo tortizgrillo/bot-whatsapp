@@ -5,7 +5,6 @@ import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
 import {createCommuneResolver} from "./commune-resolver.mjs";
-import {runGeoapifyDiagnostic} from "./geoapify-diagnostic.mjs";
 import {createPrivateAlerts,sendParallel,testTeniente1Once,testOwnerDescriptionsOnce} from "./private-alerts.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
@@ -28,7 +27,7 @@ const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
 const communeResolver=createCommuneResolver({dir,log,env});
-if(live){communeResolver.start();void runGeoapifyDiagnostic({dir,env,log}).catch(()=>log("GEOAPIFY PRUEBA: fallo aislado"));}
+if(live){communeResolver.start();}
 const webAbort=new AbortController();
 const oauthServer=startOAuth({dir,log,env});
 let apiStarted=false,liveController=null,liveTask=null;
