@@ -231,3 +231,15 @@ test("descripciones de las siete alarmas X, apoyos y claves no catalogadas",()=>
  assert.equal(support[3],"*Apoyo*: A 10-3");
  assert.equal(format({text:"10-99 CALLE / ESQUINA B-5"}).split("\n")[2],"*Descripción*: No catalogada");
 });
+
+test("SALE: despacho RX-5 con clave y cruce",()=>{
+ const text="SALE RX-5 A 10-3-4 ISLA TENQUEHUEN / ISLA ATILIO";
+ assert.deepEqual(parseDispatch(text),{key:"10-3-4",street:"ISLA TENQUEHUEN",corner:"ISLA ATILIO",units:"RX-5"});
+ const msg=format({text});
+ assert.ok(msg.includes("ATROPELLO Y/O CAÍDAS"));
+ assert.ok(msg.includes("google.com/maps"));
+});
+test("SALE: varias unidades y comuna explícita",()=>{
+ const p=parseDispatch("SALE B-5, RX-5 A 10-3-4 CALLE / ESQUINA, HUALPÉN");
+ assert.equal(p.comuna,"Hualpén");assert.equal(p.units,"B-5, RX-5");
+});
