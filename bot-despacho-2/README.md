@@ -22,4 +22,4 @@ Para pruebas locales: npm install y npm test. Docker ejecuta pruebas unitarias d
 
 ## Fuente cartográfica
 
-La detección local de comunas utiliza datos © OpenStreetMap contributors, bajo ODbL: https://www.openstreetmap.org/copyright. Los resultados inferidos no son confirmaciones de la Central; los destinatarios deben comprobar la ubicación antes de actuar. Los mensajes individuales muestran la comuna como inferida, sin pie cartográfico.
+La detección local de comunas utiliza datos © OpenStreetMap contributors, bajo ODbL: https://www.openstreetmap.org/copyright. Los resultados inferidos no son confirmaciones de la Central; los destinatarios deben comprobar la ubicación antes de actuar. Los mensajes individuales no incluyen el pie cartográfico.

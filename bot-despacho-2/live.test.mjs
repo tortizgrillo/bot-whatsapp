@@ -186,7 +186,8 @@ test("índice OSM requiere nodo compartido dentro de la comuna y no solo calles 
 test("mensaje enriquecido distingue inferencia y conserva comuna explícita y CB",()=>{
  const p={text:"10-15 COLÓN / LOS PINOS RX-5"};
  const inferred=format(p,"Hualpén");
- assert.ok(inferred.includes("*Comuna*: Hualpén (inferida)"));
+ assert.ok(inferred.includes("*Comuna*: Hualpén\n"));
+ assert.ok(!inferred.includes("(inferida)"));
  assert.ok(!inferred.includes("OpenStreetMap"));
  assert.ok(!inferred.includes("Comuna inferida; verificar ubicación."));
  assert.ok(decodeURIComponent(inferred).includes("COLÓN y LOS PINOS, Hualpén, Chile"));
