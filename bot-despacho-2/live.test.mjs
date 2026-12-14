@@ -290,3 +290,20 @@ test("Google Maps recibe coordenadas solo si corresponden a comuna y cruce",()=>
  assert.ok(!format(post,"Hualpén",{...point,lat:100}).includes("query=100"));
  assert.ok(!format({text:"10-15 COLÓN / LOS PINOS, TALCAHUANO RX-5"},"Hualpén",point).includes("query=-36.7"));
 });
+
+
+test("ruta privada exclusiva no detiene el grupo y conserva checkpoint",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"fourth-route-"));
+ const now=Date.now(),uid="10",groupId="123@g.us",file=path.join(dir,"x-live-v1.json");
+ fs.writeFileSync(file,JSON.stringify({uid,groupId,activated:now-10000,since:null,reads:0,submitted:0,pending:null,halt:null}));
+ const ac=new AbortController(),calls=[];
+ try{
+  await runLive({dir,log:()=>{},signal:ac.signal,env:{WA_LIVE_SEND:"true"},uid,groupId,
+   selectPosts:rows=>rows,matches:()=>true,format:p=>p.text,
+   get:async()=>({data:["101","102","103"].map(id=>({id,created_at:new Date(now).toISOString(),text:id}))}),
+   onPoll:()=>ac.abort(),
+   sendGroup:async(m,p)=>{calls.push(p.id);return p.id==="101"?{privateOnly:true,submitted:false}:p.id==="102"?{privateOnly:true,submitted:true}:true;}});
+  const s=JSON.parse(fs.readFileSync(file));
+  assert.deepEqual(calls,["101","102","103"]);assert.equal(s.halt,null);assert.equal(s.pending,null);assert.equal(s.since,"103");assert.equal(s.submitted,2);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
