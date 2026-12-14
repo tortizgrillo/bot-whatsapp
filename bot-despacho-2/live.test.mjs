@@ -187,7 +187,8 @@ test("mensaje enriquecido distingue inferencia y conserva comuna explícita y CB
  const p={text:"10-15 COLÓN / LOS PINOS RX-5"};
  const inferred=format(p,"Hualpén");
  assert.ok(inferred.includes("*Comuna*: Hualpén"));
- assert.ok(inferred.includes("Comuna inferida por cruce"));
+ assert.ok(inferred.includes("Comuna inferida; verificar ubicación."));
+ assert.ok(inferred.includes("https://www.openstreetmap.org/copyright"));
  assert.ok(decodeURIComponent(inferred).includes("COLÓN y LOS PINOS, Hualpén, Chile"));
  assert.ok(format(p).includes("*Comuna*: No informada"));
  assert.ok(format({text:"10-15 COLÓN / LOS PINOS, TALCAHUANO RX-5"},"Hualpén").includes("*Comuna*: Talcahuano"));
