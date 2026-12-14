@@ -252,3 +252,25 @@ test("descarga recorre pendientes aunque fallen dos comunas y conserva archivos 
   assert.equal(resolver.resolve({street:"a",corner:"b"}),null);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("Geoapify diagnóstico limitado a diez consultas públicas, una vez, no registra clave",async()=>{
+ const {runGeoapifyDiagnostic}=await import("./geoapify-diagnostic.mjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"geoapify-diagnostic-"));
+ const calls=[],logs=[],secret="TEST_SECRET_123456";
+ const options={dir,env:{GEOAPIFY_API_KEY:secret,GEOAPIFY_DIAGNOSTIC:"20261214-v1"},log:s=>logs.push(s),pause:async()=>{},fetcher:async url=>{
+  const parsed=new URL(url);assert.equal(parsed.hostname,"api.geoapify.com");assert.equal(parsed.searchParams.get("apiKey"),secret);assert.ok(parsed.searchParams.get("filter").includes("countrycode:cl"));
+  calls.push(parsed.searchParams.get("text"));return {ok:true,json:async()=>({results:[{street:"Bulnes",city:"Talcahuano",result_type:"street",rank:{confidence:.9},apiKey:secret}]})};
+ }};
+ try{
+  await runGeoapifyDiagnostic({...options,env:{}});assert.equal(calls.length,0);
+  await runGeoapifyDiagnostic(options);await runGeoapifyDiagnostic(options);
+  assert.equal(calls.length,10);assert.ok(logs.some(s=>s.includes("10/10")));
+  assert.ok(!logs.join(" ").includes(secret));assert.ok(logs.some(s=>s.includes("Talcahuano cruce")));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test("Geoapify diagnóstico se detiene en límite o autorización sin reintentar",async()=>{
+ const {runGeoapifyDiagnostic}=await import("./geoapify-diagnostic.mjs");
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"geoapify-stop-"));let n=0;
+ try{await runGeoapifyDiagnostic({dir,env:{GEOAPIFY_API_KEY:"test",GEOAPIFY_DIAGNOSTIC:"20261214-v1"},log:()=>{},pause:async()=>{},fetcher:async()=>{n++;return {ok:false,status:429};}});assert.equal(n,1);}
+ finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
