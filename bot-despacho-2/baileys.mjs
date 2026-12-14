@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
+import {createCommuneResolver} from "./commune-resolver.mjs";
 import {createPrivateAlerts,sendParallel,testTeniente1Once,testOwnerDescriptionsOnce} from "./private-alerts.mjs";
 import {createRequire} from "node:module";
 const require=createRequire(import.meta.url);
@@ -25,6 +26,8 @@ if(!/^wa-baileys-[a-z0-9-]{1,40}$/.test(profileName))throw Error("Perfil inváli
 const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
+const communeResolver=createCommuneResolver({dir,log,env});
+if(live)communeResolver.start();
 const webAbort=new AbortController();
 const oauthServer=startOAuth({dir,log,env});
 let apiStarted=false,liveController=null,liveTask=null;
@@ -143,6 +146,7 @@ async function connect(){
           }});
           liveTask=runApiDry({dir,log,signal,matches:dispatchMatches,format,groupId:dest[0].id,onPoll:()=>{if(!signal.aborted)monitor.poll();},sendGroup:async(message,post,fresh)=>{
             if(closing||disconnected||socket!==sock||!fresh())throw Error("Conexión o despacho no vigente");
+            try{const inferred=communeResolver.resolve(parseDispatch(post.text));if(inferred){message=format(post,inferred);log("COMUNAS OSM: inferida "+inferred+" para ID "+post.id);}}catch{log("COMUNAS OSM: resolución fallida; se conserva mensaje original");}
             let preview=null;
             const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
             if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
