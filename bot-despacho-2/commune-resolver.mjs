@@ -40,9 +40,36 @@ export function findCommune(index,street,corner){
  const candidates=Object.keys(communes).filter(c=>index[c].has(key));
  return candidates.length===1?candidates[0]:null;
 }
-const DAY=86400000, MAX_AGE=90*DAY, REFRESH=30*DAY;
+export const endpoints=Object.freeze(["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"]);
+export async function downloadPairs({id,fetcher=fetch,pause=sleep,log=()=>{}}){
+ const q='[out:json][timeout:60];rel('+id+')->.r;.r out tags;.r map_to_area ->.a;way(area.a)["highway"]["name"]->.roads;.roads out body;node(w.roads)(area.a);out ids;';
+ let last;
+ for(let i=0;i<endpoints.length;i++){
+  const url=endpoints[i];
+  try{
+   // GET is supported by Overpass; no personal dispatch data is transmitted.
+   const r=await fetcher(url+"?"+new URLSearchParams({data:q}),{headers:{"User-Agent":"BOT-Despacho-2/2.0 (infrequent regional OSM snapshot)","Accept":"application/json"},signal:AbortSignal.timeout(75000)});
+   if(!r.ok){
+    const error=Error("HTTP "+r.status);
+    error.status=r.status;
+    throw error;
+   }
+   const text=await r.text();if(text.length>25000000)throw Error("Respuesta excesiva");
+   const data=JSON.parse(text);if(data.remark)throw Error("Respuesta incompleta");
+   return {pairs:buildPairs(data.elements,id),source:new URL(url).hostname};
+  }catch(e){
+   last=e;log("COMUNAS OSM: "+new URL(url).hostname+"; "+(e.status?"HTTP "+e.status:"respuesta incompleta o tiempo agotado"));
+   // Respect provider throttling; do not route around a rate limit.
+   if(e.status===429)throw e;
+   if(i+1<endpoints.length)await pause(5000);
+  }
+ }
+ throw last||Error("Sin servidor disponible");
+}
+
+const DAY=86400000, HOUR=3600000, MAX_AGE=90*DAY, REFRESH=30*DAY;
 export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch}){
- const folder=path.join(dir,"osm-intersections-v1");let index=null,running=false;
+ const folder=path.join(dir,"osm-intersections-v1");let index=null,running=false,nextAllowed=0;
  if(env.WA_OSM_COMMUNE!=="true")return {resolve:()=>null,start:()=>{}};
  function file(c){return path.join(folder,communes[c]+".json");}
  function read(c){
@@ -54,23 +81,23 @@ export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch}){
   log("COMUNAS OSM: cobertura "+Object.keys(next).length+"/"+Object.keys(communes).length+"; "+(index?"índice local listo":"incompleta; no se inferirán comunas"));
  }
  async function refresh(){
-  if(running)return;running=true;
+  if(running||Date.now()<nextAllowed)return;running=true;
   try{
    fs.mkdirSync(folder,{recursive:true,mode:0o700});load();
+   let consecutiveFailures=0;
    for(const [c,id] of Object.entries(communes)){
     const old=read(c);if(old&&Date.now()-old.fetched<REFRESH)continue;
-    // Infrequent regional snapshot, not a request for each dispatch.
-    const q='[out:json][timeout:25];rel('+id+')->.r;.r out tags;.r map_to_area ->.a;way(area.a)["highway"]["name"]->.roads;.roads out body;node(w.roads)(area.a);out ids;';
     try{
-     const r=await fetcher("https://overpass-api.de/api/interpreter",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","User-Agent":"BOT-Despacho-2/2.0 (infrequent regional OSM snapshot)"},body:new URLSearchParams({data:q}),signal:AbortSignal.timeout(35000)});
-     if(!r.ok)throw Error("HTTP "+r.status);
-     const text=await r.text();if(text.length>25000000)throw Error("Respuesta excesiva");
-     const data=JSON.parse(text);if(data.remark)throw Error("Respuesta incompleta");
-     const pairs=buildPairs(data.elements,id);
-     const f=file(c);fs.writeFileSync(f+".tmp",JSON.stringify({relation:id,fetched:Date.now(),pairs}),{mode:0o600});fs.renameSync(f+".tmp",f);
-     log("COMUNAS OSM: "+c+"; "+pairs.length+" cruces indexados");load();
-    }catch(e){log("COMUNAS OSM: descarga no disponible para "+c+"; se conserva índice anterior si existe; "+(String(e?.message).startsWith("HTTP ") ? e.message:"respuesta incompleta o tiempo agotado"));break;}
-    await sleep(2500);
+     const {pairs,source}=await downloadPairs({id,fetcher,log});
+     const f=file(c);fs.writeFileSync(f+".tmp",JSON.stringify({relation:id,fetched:Date.now(),pairs,source}),{mode:0o600});fs.renameSync(f+".tmp",f);
+     consecutiveFailures=0;
+     log("COMUNAS OSM: "+c+"; "+pairs.length+" cruces indexados; fuente "+source);load();
+    }catch(e){
+     consecutiveFailures++;
+     log("COMUNAS OSM: descarga pendiente para "+c+"; se conserva índice anterior si existe; "+(e.status?"HTTP "+e.status:"servidores no disponibles o respuesta incompleta"));
+     if(e.status===429||consecutiveFailures>=2){nextAllowed=Date.now()+HOUR;log("COMUNAS OSM: pausa de descarga de una hora; despachos sin cambios");break;}
+    }
+    await sleep(5000);
    }
   }catch{log("COMUNAS OSM: índice no disponible; envío original sin cambios");}
   finally{running=false;}
@@ -78,5 +105,5 @@ export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch}){
  return {resolve:(parsed)=>{
    if(!parsed||parsed.comuna||!parsed.corner)return null;
    return findCommune(index,parsed.street,parsed.corner);
- },start:()=>{void refresh();const timer=setInterval(()=>void refresh(),DAY);timer.unref();}};
+ },start:()=>{void refresh();const timer=setInterval(()=>void refresh(),HOUR);timer.unref();}};
 }
