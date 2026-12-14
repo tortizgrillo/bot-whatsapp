@@ -178,17 +178,18 @@ function filteredUnits(text){
   const found=cleanText(text).match(new RegExp(unitPattern.source,"giu"))||[];
   return [...new Set(found.map(unit=>unit.toUpperCase().replace(/\s+/gu,"").replace(/[–—]/gu,"-")))];
 }
-function format(post){
+function format(post,inferredCommune=null){
   const original=cleanText(post?.text);
   const parsed=parseDispatch(original);
   const selected=filteredUnits(parsed?.units||original);
   const title=selected.length?"*"+selected.join(", ")+" "+(selected.length===1?"despachado":"despachados")+"*":"*Despacho*";
   if(!parsed)return [title,original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
   const {key,street,corner,units}=parsed;
-  const comuna=parsed.comuna||"No informada";
-  const query=street+(corner?" y "+corner:"")+(parsed.comuna?", "+parsed.comuna:"")+", Chile";
+  const inferred=!parsed.comuna&&typeof inferredCommune==="string"?lookup.get(norm(inferredCommune)):null;
+  const comuna=parsed.comuna||inferred||"No informada";
+  const query=street+(corner?" y "+corner:"")+((parsed.comuna||inferred)?", "+comuna:"")+", Chile";
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(query);
-  return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
+  return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:inferred?["_Comuna inferida por cruce de calles en cartografía OpenStreetMap (provincia de Concepción); verificar ubicación antes de utilizar el mapa. © OpenStreetMap contributors: https://www.openstreetmap.org/copyright_"]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
 // Strictly recognize alarm headers and the monitored units in the dispatched list.
 function isAlarmDispatch(text){
