@@ -243,3 +243,23 @@ test("SALE: varias unidades y comuna explícita",()=>{
  const p=parseDispatch("SALE B-5, RX-5 A 10-3-4 CALLE / ESQUINA, HUALPÉN");
  assert.equal(p.comuna,"Hualpén");assert.equal(p.units,"B-5, RX-5");
 });
+
+
+test("referencia Copec sin número conserva ambigüedad y no inventa comuna",()=>{
+ const m=format({text:"10-3-4 AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA COPEC RX-5"});
+ assert.ok(m.includes("*Comuna*: No informada"));
+ assert.ok(m.includes("Referencia ambigua"));
+ assert.ok(decodeURIComponent(m).includes("query=Copec Autopista Concepción-Talcahuano, Gran Concepción, Chile"));
+ assert.ok(!m.includes("7001"));
+});
+test("referencia Copec 7001 explícita identifica Talcahuano sin afirmar punto exacto del incidente",()=>{
+ const m=format({text:"10-3-4 AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA COPEC 7001 RX-5"});
+ assert.ok(m.includes("*Comuna*: Talcahuano"));
+ assert.ok(decodeURIComponent(m).includes("query=Copec Autopista Concepción-Talcahuano 7001, Talcahuano, Chile"));
+ assert.ok(m.includes("no del punto exacto"));
+});
+test("referencia Copec 7001 no reemplaza comuna contradictoria informada por Central",()=>{
+ const m=format({text:"10-3-4 AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA COPEC 7001, HUALPÉN RX-5"});
+ assert.ok(m.includes("*Comuna*: Hualpén"));
+ assert.ok(!m.includes("*Comuna*: Talcahuano"));
+});
