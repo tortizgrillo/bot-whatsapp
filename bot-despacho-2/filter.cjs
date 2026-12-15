@@ -192,12 +192,17 @@ function format(post,inferredCommune=null,point=null){
   const title=selected.length?"*"+selected.join(", ")+" "+(selected.length===1?"despachado":"despachados")+"*":"*Despacho*";
   if(!parsed)return [title,original,"*Ubicación*: No determinada; revisar despacho original."].filter(Boolean).join("\n");
   const {key,street,corner,units}=parsed;
+  // Landmark references are not exact incident coordinates. Never choose a
+  // station for an unqualified "altura Copec" on this multi-station corridor.
+  const roadKey=norm(street).replace(/[-–—]+/gu," ").replace(/\s+/gu," ");
+  const copecGeneric=!corner&&roadKey==="autopista concepcion talcahuano altura copec";
+  const copec7001=!corner&&parsed.comunaFuente!=="CB"&&(!parsed.comuna||parsed.comuna==="Talcahuano")&&/^(?:autopista concepcion talcahuano (?:altura )?copec (?:n[°º.]? )?7001|copec autopista concepcion talcahuano (?:n[°º.]? )?7001|autopista concepcion talcahuano 7001 (?:altura )?copec)$/u.test(roadKey);
   const inferred=!parsed.comuna&&typeof inferredCommune==="string"?lookup.get(norm(inferredCommune)):null;
-  const comuna=parsed.comuna||inferred||"No informada";
-  const query=street+(corner?" y "+corner:"")+((parsed.comuna||inferred)?", "+comuna:"")+", Chile";
+  const comuna=parsed.comuna||(copec7001?"Talcahuano":inferred)||"No informada";
+  const query=copec7001?"Copec Autopista Concepción-Talcahuano 7001, Talcahuano, Chile":copecGeneric?"Copec Autopista Concepción-Talcahuano, "+(parsed.comuna?parsed.comuna+", ":"")+"Gran Concepción, Chile":street+(corner?" y "+corner:"")+((parsed.comuna||inferred)?", "+comuna:"")+", Chile";
   const exact=point&&corner&&parsed.comunaFuente!=="CB"&&point.comuna===comuna&&Number.isFinite(point.lat)&&Number.isFinite(point.lon)&&point.lat>=-38&&point.lat<=-35&&point.lon>=-74&&point.lon<=-71;
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(exact?point.lat+","+point.lon:query);
-  return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:inferred?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
+  return [title,"*CLAVE* : "+key,"*Descripción*: "+(describeKey(key,parsed.apoyo)||"No catalogada"),...(parsed.apoyo?["*Apoyo*: A "+parsed.apoyo]:[]),(corner?"*Calle*: ":"*Lugar*: ")+street,"*Esquina:* "+(corner||"No informada"),"*Comuna*: "+comuna,...(parsed.cuerpo?["*CB*: "+parsed.cuerpo]:[]),"*MM*: "+units,"*Ubicación*: "+map,...(copecGeneric?["_Referencia ambigua: hay varias estaciones Copec en el sector; confirmar con la Central._"]:copec7001?["_Mapa de la estación de referencia, no del punto exacto de la emergencia._"]:parsed.comunaFuente==="CB"?["_Comuna referencial según CB indicado; verificar ubicación antes de utilizar el mapa._"]:parsed.comuna?[]:inferred?[]:["_Comuna no informada por la Central; verificar ubicación antes de utilizar el mapa._"])].join("\n");
 }
 // Strictly recognize alarm headers and the monitored units in the dispatched list.
 function isAlarmDispatch(text){
