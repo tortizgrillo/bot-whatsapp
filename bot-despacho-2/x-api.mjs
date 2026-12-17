@@ -22,7 +22,13 @@ async function exchange(cfg,params,fetcher=fetch){
  if(!t.access_token||!t.refresh_token||!Number.isFinite(Number(t.expires_in)))throw Error("Token incompleto");
  return {access:t.access_token,refresh:t.refresh_token,expires:Date.now()+Number(t.expires_in)*1000};
 }
-export function startOAuth({dir,log,env=process.env}){
+const recoveryId="2026-12-16";
+function canRecover(dir,env){
+ if(env.X_RESUME_AUTH_INCIDENT!==recoveryId)return false;
+ const s=read(path.join(dir,"x-live-v1.json")),t=read(tokenFile(dir));
+ return Boolean(s&&t&&s.halt==="http-401"&&!s.pending&&s.authResumeIncident!==recoveryId&&t.recoveryIncident!==recoveryId&&validId(s.uid));
+}
+export function startOAuth({dir,log,env=process.env,fetcher=fetch}){
  if(env.X_OAUTH_SETUP!=="true")return null;
  let cfg;
  try{cfg=oauthConfig(env);if(!env.X_SETUP_PASSWORD||env.X_SETUP_PASSWORD.length<16)throw Error("Falta clave privada de configuración");}
@@ -38,9 +44,10 @@ export function startOAuth({dir,log,env=process.env}){
        const expected="Basic "+Buffer.from("admin:"+env.X_SETUP_PASSWORD).toString("base64");
        if(!safeEqual(req.headers.authorization||"",expected)){res.setHeader("WWW-Authenticate",'Basic realm="BOT Despacho X"');return reply(401,"Acceso privado");}
        if(busy)return reply(409,"Autorización en curso");
-       if(fs.existsSync(tokenFile(dir)))return reply(409,"Ya hay una sesión X guardada. No se reemplaza automáticamente.");
+       const recovering=fs.existsSync(tokenFile(dir));
+       if(recovering&&!canRecover(dir,env))return reply(409,"Ya hay una sesión X guardada. No se reemplaza automáticamente.");
        const verifier=randomBytes(48).toString("base64url"),state=randomBytes(32).toString("base64url");
-       pending={verifier,state,expires:Date.now()+600000};
+       pending={verifier,state,expires:Date.now()+600000,recovering};
        const q=new URLSearchParams({response_type:"code",client_id:cfg.id,redirect_uri:cfg.redirect,scope:"tweet.read users.read offline.access",state,code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256"});
        res.writeHead(302,{Location:"https://x.com/i/oauth2/authorize?"+q});return res.end();
      }
@@ -49,7 +56,19 @@ export function startOAuth({dir,log,env=process.env}){
      const p=pending;pending=null;
      if(!u.searchParams.get("code"))return reply(400,"No se concedió autorización");
      busy=true;
-     try{const t=await exchange(cfg,{grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:cfg.redirect,code_verifier:p.verifier});write(tokenFile(dir),t);log("X OAuth: sesión guardada; lectura aún no validada");return reply(200,"Autorización guardada. No se han leído publicaciones ni enviado despachos. Puedes cerrar esta pestaña.");}
+     try{
+       if(p.recovering?!canRecover(dir,env):fs.existsSync(tokenFile(dir)))return reply(409,"El estado cambió; inicia una nueva autorización.");
+       const t=await exchange(cfg,{grant_type:"authorization_code",code:u.searchParams.get("code"),redirect_uri:cfg.redirect,code_verifier:p.verifier},fetcher);
+       if(p.recovering){
+         const identity=await fetcher(API+"/2/users/me",{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.timeout(15000)});
+         if(!identity.ok)return reply(502,"No se pudo verificar la cuenta X; sesión anterior conservada.");
+         const me=(await identity.json()).data,s=read(path.join(dir,"x-live-v1.json"));
+         if(me?.username?.toLowerCase()!=="central_cbt"||me.id!==s?.uid||!canRecover(dir,env))return reply(409,"Cuenta X distinta o estado modificado; sesión anterior conservada.");
+         t.recoveryIncident=recoveryId;
+       }
+       write(tokenFile(dir),t);log(p.recovering?"X OAuth: nueva autorización verificada; recuperación pendiente de arranque":"X OAuth: sesión guardada; lectura aún no validada");
+       return reply(200,"Autorización guardada. No se han leído publicaciones ni enviado despachos. Puedes cerrar esta pestaña.");
+     }
      finally{busy=false;}
    }catch{log("X OAuth: error de autorización; detalles privados omitidos");return reply(502,"No se pudo completar la autorización. Revisa configuración y vuelve a conectar.");}
  });
@@ -84,7 +103,7 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,s
    let renewed=false;
    const refresh=async()=>{
      if(signal.aborted)throw Error("Lectura interrumpida");
-     try{t=await exchange(cfg,{grant_type:"refresh_token",refresh_token:t.refresh},fetcher);write(file,t);renewed=true;log("X OAuth: renovación de acceso correcta");}
+     try{const previousIncident=t.recoveryIncident;t=await exchange(cfg,{grant_type:"refresh_token",refresh_token:t.refresh},fetcher);if(previousIncident)t.recoveryIncident=previousIncident;write(file,t);renewed=true;log("X OAuth: renovación de acceso correcta");}
      catch(e){log("X OAuth: renovación fallida; "+(Number.isInteger(e.status)?"HTTP "+e.status:"error de conexión"));if(e.status===400)e.status=401;throw e;}
    };
    const request=()=>fetcher(url,{headers:{Authorization:"Bearer "+t.access},redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
@@ -174,7 +193,7 @@ export async function runApiDry({dir,log,signal,matches,format,sendPrivateTest,s
  const me=await get(API+"/2/users/me");
  if(me.data?.username?.toLowerCase()!=="central_cbt"||!validId(me.data.id))throw Error("Cuenta X distinta de Central_CBT");
  const uid=me.data.id;
- if(live)return runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll});
+ if(live)return runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll,authRecoveryIncident:read(file)?.recoveryIncident});
  let state=read(checkpoint);
  if(state&&state.uid!==uid)throw Error("Identidad X cambió");
  if(state?.since&&!validId(state.since))throw Error("Checkpoint inválido");

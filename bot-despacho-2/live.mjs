@@ -7,7 +7,7 @@ export function eligible(post,activated,now,maxAgeMs){
  const t=Date.parse(post.created_at);
  return Number.isFinite(t)&&t>=activated&&t<=now+5000&&now-t<=maxAgeMs;
 }
-export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll=()=>{}}){
+export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,format,sendGroup,groupId,onPoll=()=>{},authRecoveryIncident}){
  if(env.WA_LIVE_SEND!=="true"||typeof sendGroup!=="function"||typeof groupId!=="string"||!groupId.endsWith("@g.us"))throw Error("Destino operativo no autorizado");
  const interval=Number(env.X_POLL_SECONDS||2)*1000;
  const maxAge=Number(env.X_MAX_AGE_SECONDS||120)*1000;
@@ -17,8 +17,9 @@ export async function runLive({dir,log,signal,env,get,uid,selectPosts,matches,fo
  let s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):null;
  if(!s){s={uid,groupId,activated:Date.now(),since:null,reads:0,submitted:0,pending:null,halt:null};save(file,s);}
  if(s.uid!==uid||s.groupId!==groupId||!Number.isFinite(s.activated)||!Number.isSafeInteger(s.reads)||s.reads<0||(s.since&&!validId(s.since)))throw Error("Estado operativo inválido o grupo cambió");
- if(!s.pending&&s.halt==="http-401"&&env.X_RESUME_AUTH_INCIDENT==="2026-12-06"&&s.authResumeIncident!=="2026-12-06"){
-   s.halt=null;s.authResumeIncident="2026-12-06";save(file,s);log("BOT LIVE: autorización de X verificada; reactivación única del incidente 401, historial conservado");
+ const incident=env.X_RESUME_AUTH_INCIDENT;
+ if(!s.pending&&s.halt==="http-401"&&s.authResumeIncident!==incident&&(incident==="2026-12-06"||(incident==="2026-12-16"&&authRecoveryIncident===incident))){
+   s.halt=null;s.authResumeIncident=incident;save(file,s);log("BOT LIVE: autorización de X verificada; reactivación única del incidente 401, historial conservado");
  }
  if(s.pending||s.halt){log("BOT LIVE: detenido por incidencia persistente; revisar antes de reactivar");return;}
  log("BOT LIVE: operativo; destino exacto verificado; intervalo objetivo "+interval/1000+" s; sin histórico; lecturas acumuladas "+s.reads+"/"+readLimit);

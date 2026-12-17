@@ -307,3 +307,19 @@ test("ruta privada exclusiva no detiene el grupo y conserva checkpoint",async()=
   assert.deepEqual(calls,["101","102","103"]);assert.equal(s.halt,null);assert.equal(s.pending,null);assert.equal(s.since,"103");assert.equal(s.submitted,2);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("recuperación 16 dic requiere autorización nueva y conserva bloqueo de envíos inciertos",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"live-resume-new-"));
+ const file=path.join(dir,"x-live-v1.json"),uid="10",groupId="123@g.us";
+ const original={uid,groupId,activated:Date.now()-10000,since:"104",reads:53,submitted:23,pending:null,halt:"http-401",authResumeIncident:"2026-12-06"};
+ const env={WA_LIVE_SEND:"true",X_RESUME_AUTH_INCIDENT:"2026-12-16"};
+ const ac=new AbortController();let reads=0;
+ const options={dir,log:()=>{},signal:ac.signal,env,uid,groupId,selectPosts,matches,format,get:async url=>{reads++;assert.ok(url.includes("since_id=104"));return {data:[]};},onPoll:()=>ac.abort(),sendGroup:async()=>{throw Error("No debe enviar");}};
+ try{
+  fs.writeFileSync(file,JSON.stringify(original));await runLive(options);assert.equal(reads,0);
+  await runLive({...options,authRecoveryIncident:"2026-12-16"});
+  const s=JSON.parse(fs.readFileSync(file));assert.equal(s.halt,null);assert.equal(s.since,"104");assert.equal(s.reads,53);assert.equal(s.submitted,23);assert.equal(reads,1);
+  fs.writeFileSync(file,JSON.stringify({...s,halt:"http-401"}));await runLive({...options,signal:new AbortController().signal,authRecoveryIncident:"2026-12-16"});assert.equal(reads,1);
+  fs.writeFileSync(file,JSON.stringify({...original,pending:"105",halt:"uncertain-send"}));await runLive({...options,signal:new AbortController().signal,authRecoveryIncident:"2026-12-16"});assert.equal(reads,1);assert.equal(JSON.parse(fs.readFileSync(file)).pending,"105");
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
