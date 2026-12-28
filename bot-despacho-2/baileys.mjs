@@ -2,6 +2,7 @@ import makeWASocket,{useMultiFileAuthState,DisconnectReason,Browsers,jidNormaliz
 import pino from "pino";
 import fs from "node:fs";
 import path from "node:path";
+import {scheduleStorageMaintenance} from "./storage-maintenance.mjs";
 import {startOAuth,runApiDry} from "./x-api.mjs";
 import {createMonitor} from "./monitor.mjs";
 import {createCommuneResolver} from "./commune-resolver.mjs";
@@ -27,6 +28,7 @@ if(!/^wa-baileys-[a-z0-9-]{1,40}$/.test(profileName))throw Error("Perfil inváli
 const profile=path.join(dir,profileName);
 fs.mkdirSync(profile,{recursive:true,mode:0o700});
 const log=msg=>console.log(new Date().toISOString()+" "+msg);
+if(live)scheduleStorageMaintenance({dir,log});
 const communeResolver=createCommuneResolver({dir,log,env});
 if(live){communeResolver.start();void runGeoapifyDiagnostic({dir,env,log}).catch(()=>log("GEOAPIFY PRUEBA: fallo aislado"));}
 const webAbort=new AbortController();
