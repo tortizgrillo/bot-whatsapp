@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import {normalizedIndex,resolveHybrid,confirmedCommune} from "./geolocation-local.mjs";
 import {setTimeout as sleep} from "node:timers/promises";
 // OSM administrative relations, province of Concepción, Biobío, Chile.
 // https://wiki.openstreetmap.org/wiki/ES:Chile/Divisi%C3%B3n_pol%C3%ADtico_administrativa
@@ -87,7 +88,7 @@ export function restrictionDelay(error){
  return 0;
 }
 export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch,pause=sleep}){
- const folder=path.join(dir,"osm-intersections-v1");let index=null,pointIndex=null,coordinateCoverage=0,running=false,nextAllowed=0,started=false,reported=false;
+ const folder=path.join(dir,"osm-intersections-v1");let index=null,normalized=null,pointIndex=null,coordinateCoverage=0,running=false,nextAllowed=0,started=false,reported=false;
  if(env.WA_OSM_COMMUNE!=="true")return {resolve:()=>null,locate:()=>null,start:()=>{}};
  function file(c){return path.join(folder,communes[c]+".json");}
  function read(c){
@@ -97,6 +98,7 @@ export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch,pau
  function load(){
   const next={},points={};for(const c of Object.keys(communes)){const d=read(c);if(d){next[c]=new Set(d.pairs);if(hasPoints(d))points[c]=new Map(d.points.map(([k,lat,lon])=>[k,[lat,lon]]));}}
   index=Object.keys(next).length===Object.keys(communes).length?next:null;
+  normalized=normalizedIndex(index);
   log("COMUNAS OSM: cobertura "+Object.keys(next).length+"/"+Object.keys(communes).length+"; "+(index?"índice local listo":"incompleta; no se inferirán comunas"));
   coordinateCoverage=Object.keys(points).length;pointIndex=coordinateCoverage===Object.keys(communes).length?points:null;
   log("COORDENADAS OSM: cobertura "+coordinateCoverage+"/"+Object.keys(communes).length+"; "+(pointIndex?"índice listo":"se conserva búsqueda por dirección"));
@@ -127,7 +129,6 @@ export function createCommuneResolver({dir,log,env=process.env,fetcher=fetch,pau
   finally{running=false;}
  }
  return {resolve:(parsed)=>{
-   if(!parsed||parsed.comuna||!parsed.corner)return null;
-   return findCommune(index,parsed.street,parsed.corner);
- },locate:parsed=>findPoint(index,pointIndex,parsed),refresh,start:()=>{if(started)return;started=true;const tick=async()=>{await refresh();const delay=Math.max(1000,nextAllowed-Date.now(),pointIndex?DAY:MINUTE);const timer=setTimeout(()=>void tick(),delay);timer.unref();};void tick();}};
+   return resolveHybrid(parsed,index,normalized,findCommune);
+ },locate:parsed=>{const known=confirmedCommune(parsed);return findPoint(index,pointIndex,known?{...parsed,comuna:known}:parsed);},refresh,start:()=>{if(started)return;started=true;const tick=async()=>{await refresh();const delay=Math.max(1000,nextAllowed-Date.now(),pointIndex?DAY:MINUTE);const timer=setTimeout(()=>void tick(),delay);timer.unref();};void tick();}};
 }
