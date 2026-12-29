@@ -15,7 +15,7 @@ for(const [text,expected] of cases)test("verified location "+expected+" "+text.s
  const out=filter.format({text},commune);
  assert.ok(out.includes("*Comuna*: "+expected));
  assert.ok(out.includes(encodeURIComponent(expected)));
- assert.ok(out.includes("verificar ubicación con la Central"));
+ assert.ok(!out.includes("Comuna inferida mediante índice geográfico local"));
 });
 test("reverse intersection, abbreviations and punctuation",()=>{
  assert.equal(confirmedCommune({street:"Pje. Navarra",corner:"Avda. Silesia"}),"Hualpén");
