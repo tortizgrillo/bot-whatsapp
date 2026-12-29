@@ -46,6 +46,9 @@ if(live){communeResolver.start();
    ["Talcahuano","BLANCO ENCALADA","BULNES","Talcahuano"],
    ["Concepción","O'HIGGINS","ANÍBAL PINTO","Concepción"],
    ["Tomé","NOGUEIRA","IGNACIO SERRANO","Tomé"],
+   ["Hualpén","SILESIA","NAVARRA","Hualpén"],
+   ["Talcahuano","LAS HORTENSIAS","LAS AMAPOLAS","Talcahuano"],
+   ["Talcahuano","CASINO MARINA DEL SOL","","Talcahuano"],
    ["Inexistente","CALLE FICTICIA ZZZ999","ESQUINA FICTICIA ZZZ999",null]
   ];
   let passed=0;
