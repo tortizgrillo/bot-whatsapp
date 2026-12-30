@@ -39,3 +39,18 @@ test("unknown place stays unknown and map is regional",()=>{
  assert.ok(out.includes("*Comuna*: No informada"));
  assert.ok(out.includes(encodeURIComponent("Región del Biobío")));
 });
+
+test("contextual references resolve conservatively",()=>{
+ for(const street of ["AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA MALL PLAZA EL TRÉBOL","AUTOPISTA TALCAHUANO CONCEPCIÓN ALTURA DEL MALLPLAZA EL TRÉBOL","FRENTE AL CASINO MARINA DEL SOL","SECTOR BRISAS DEL SOL","MALLPLAZA EL TRÉBOL"]){
+  assert.equal(confirmedCommune({street}),"Talcahuano",street);
+ }
+ for(const street of ["AUTOPISTA CONCEPCIÓN-TALCAHUANO","RUTA 160 ALTURA MALL PLAZA EL TRÉBOL","AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA MALL PLAZA EL TRÉBOL O CASINO MARINA DEL SOL","SECTOR DESCONOCIDO"]){
+  assert.equal(confirmedCommune({street}),null,street);
+ }
+ assert.equal(confirmedCommune({street:"SECTOR BRISAS DEL SOL",comuna:"Hualpén"}),null);
+ const text="10-4-1 AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA MALL PLAZA EL TRÉBOL RX-5, H-9, B-3";
+ const parsed=filter.parseDispatch(text);assert.ok(parsed);
+ const c=resolveHybrid(parsed,null,null,findCommune);assert.equal(c,"Talcahuano");
+ const msg=filter.format({text},c);assert.ok(msg.includes("*Comuna*: Talcahuano"));
+ assert.ok(!msg.includes("Comuna inferida mediante índice geográfico local"));
+});
