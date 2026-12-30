@@ -49,6 +49,10 @@ if(live){communeResolver.start();
    ["Hualpén","SILESIA","NAVARRA","Hualpén"],
    ["Talcahuano","LAS HORTENSIAS","LAS AMAPOLAS","Talcahuano"],
    ["Talcahuano","CASINO MARINA DEL SOL","","Talcahuano"],
+   ["Talcahuano","AUTOPISTA CONCEPCIÓN-TALCAHUANO ALTURA MALL PLAZA EL TRÉBOL","","Talcahuano"],
+   ["Talcahuano","FRENTE AL CASINO MARINA DEL SOL","","Talcahuano"],
+   ["Talcahuano","SECTOR BRISAS DEL SOL","","Talcahuano"],
+   ["Ambigua","AUTOPISTA CONCEPCIÓN-TALCAHUANO","",null],
    ["Inexistente","CALLE FICTICIA ZZZ999","ESQUINA FICTICIA ZZZ999",null]
   ];
   let passed=0;
