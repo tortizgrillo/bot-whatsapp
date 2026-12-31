@@ -22,6 +22,7 @@ process.umask(0o077);
 const env=process.env;
 const live=env.BOT_MODE==="live";
 const fourthPhone=/^569\d{8}$/.test(env.WA_FOURTH_RECIPIENT||"")?env.WA_FOURTH_RECIPIENT:null;
+const carplayPhone=/^569\d{8}$/.test(env.WA_CARPLAY_RECIPIENT||"")?env.WA_CARPLAY_RECIPIENT:null;
 if(env.BOT_MODE!=="setup"&&!live)throw Error("Modo inválido");
 if(live&&(env.X_API_MODE!=="live"||env.WA_LIVE_SEND!=="true"||env.WA_GROUP_NAME!=="DESPACHOS FÜNFTE 🔊"))throw Error("Configuración operativa incompleta");
 if(!live&&env.X_API_MODE==="live")throw Error("Modo operativo no autorizado");
@@ -171,6 +172,42 @@ async function connect(){
             const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:preview});
             return Boolean(sent?.key?.id);
           }});
+          // Private CarPlay copy of real, already-filtered dispatches only.
+          const carplayLedger=path.join(dir,"wa-carplay-private-v1");
+          let carplayReady=false,carplayAlarmRecipient=false;
+          if(carplayPhone){
+            try{
+              fs.mkdirSync(carplayLedger,{recursive:true,mode:0o700});
+              carplayReady=true;
+              const ownJid=jidNormalizedUser(sock.user?.id||"");
+              log("CARPLAY PRIVADO: habilitado; solo despachos reales"+(ownJid===carplayPhone+"@s.whatsapp.net"?"; destino es cuenta propia, iOS podría no notificar":""));
+            }catch{log("CARPLAY PRIVADO: registro no disponible; ruta desactivada; grupo sin cambios");}
+            try{
+              const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
+              const values=JSON.parse(env.WA_ALARM_RECIPIENTS||"{}");
+              carplayAlarmRecipient=env.WA_ALARM_PRIVATE==="true"&&Object.keys(values).length===roles.length&&roles.every(role=>typeof values[role]==="string"&&/^569\d{8}$/.test(values[role]))&&new Set(Object.values(values)).size===roles.length&&Object.values(values).includes(carplayPhone);
+            }catch{}
+          }
+          const sendCarplay=async(message,post,fresh,preview,units,groupMatch)=>{
+            if(!carplayReady||!/^\d{1,25}$/.test(post?.id||"")||!fresh())return;
+            if(units.length&&fourthPhone===carplayPhone)return;
+            if(groupMatch&&carplayAlarmRecipient&&isAlarmDispatch(post.text))return;
+            if(closing||disconnected||socket!==sock)return;
+            const marker=path.join(carplayLedger,post.id+".json");
+            try{fs.writeFileSync(marker,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{flag:"wx",mode:0o600});}
+            catch(e){if(e.code!=="EEXIST")log("CARPLAY PRIVADO: registro no disponible; envío omitido");return;}
+            let state="unknown";
+            try{
+              if(closing||disconnected||socket!==sock||!fresh()){state="expired";return;}
+              const body=groupMatch?message:message.replace(/^[^\n]*/u,()=>fourthTitle(units));
+              const sent=await sock.sendMessage(carplayPhone+"@s.whatsapp.net",{text:body,linkPreview:preview});
+              if(sent?.key?.id)state="submitted";
+            }catch{}
+            finally{
+              try{fs.writeFileSync(marker,JSON.stringify({state,at:new Date().toISOString()}),{mode:0o600});}catch{}
+              log("CARPLAY PRIVADO: ID "+post.id+"; "+(state==="submitted"?"enviado al socket; entrega no confirmada":state==="expired"?"omitido por vigencia":"envío incierto; sin reintento"));
+            }
+          };
           const sendFourth=async(message,post,fresh,preview,units,testIndex=0)=>{
             if(!fourthPhone||!units.length||!/^\d{1,25}$/.test(post.id||"")||!fresh())return false;
             const marker=path.join(dir,testIndex?"wa-fourth-test-20261214-01-"+testIndex+".json":"wa-fourth-"+post.id+".json");
@@ -199,6 +236,7 @@ async function connect(){
             let preview=null;
             const url=message.match(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^\s]+/u)?.[0];
             if(url){try{const info=await getUrlInfo(url,{thumbnailWidth:192,fetchOpts:{timeout:3500}});if(info?.title)preview={...info,"matched-text":url,"canonical-url":url};}catch{log("WhatsApp Maps: vista previa no disponible; se conserva enlace");}}
+            void sendCarplay(message,post,fresh,preview,units,groupMatch).catch(()=>log("CARPLAY PRIVADO: fallo aislado; grupo sin cambios"));
             if(!groupMatch){
               return {privateOnly:true,submitted:await sendFourth(message,post,fresh,preview,units)};
             }
