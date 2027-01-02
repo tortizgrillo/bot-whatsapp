@@ -172,7 +172,7 @@ async function connect(){
             const sent=await sock.sendMessage(phone+"@s.whatsapp.net",{text:message,linkPreview:preview});
             return Boolean(sent?.key?.id);
           }});
-          // Private CarPlay copy of real, already-filtered dispatches only.
+          // Private CarPlay copy of real Quinta dispatches only; never fourth-only dispatches.
           const carplayLedger=path.join(dir,"wa-carplay-private-v1");
           let carplayReady=false,carplayAlarmRecipient=false;
           if(carplayPhone){
@@ -180,7 +180,7 @@ async function connect(){
               fs.mkdirSync(carplayLedger,{recursive:true,mode:0o700});
               carplayReady=true;
               const ownJid=jidNormalizedUser(sock.user?.id||"");
-              log("CARPLAY PRIVADO: habilitado; solo despachos reales"+(ownJid===carplayPhone+"@s.whatsapp.net"?"; destino es cuenta propia, iOS podría no notificar":""));
+              log("CARPLAY PRIVADO: habilitado; solo despachos Quinta (B-5, RX-5, MX-5)"+(ownJid===carplayPhone+"@s.whatsapp.net"?"; destino es cuenta propia, iOS podría no notificar":""));
             }catch{log("CARPLAY PRIVADO: registro no disponible; ruta desactivada; grupo sin cambios");}
             try{
               const roles=["capitan","teniente1","teniente2","teniente3","teniente4"];
@@ -189,7 +189,7 @@ async function connect(){
             }catch{}
           }
           const sendCarplay=async(message,post,fresh,preview,units,groupMatch)=>{
-            if(!carplayReady||!/^\d{1,25}$/.test(post?.id||"")||!fresh())return;
+            if(!groupMatch||!carplayReady||!/^\d{1,25}$/.test(post?.id||"")||!fresh())return;
             if(units.length&&fourthPhone===carplayPhone)return;
             if(groupMatch&&carplayAlarmRecipient&&isAlarmDispatch(post.text))return;
             if(closing||disconnected||socket!==sock)return;
@@ -199,7 +199,7 @@ async function connect(){
             let state="unknown";
             try{
               if(closing||disconnected||socket!==sock||!fresh()){state="expired";return;}
-              const body=groupMatch?message:message.replace(/^[^\n]*/u,()=>fourthTitle(units));
+              const body=message;
               const sent=await sock.sendMessage(carplayPhone+"@s.whatsapp.net",{text:body,linkPreview:preview});
               if(sent?.key?.id)state="submitted";
             }catch{}
